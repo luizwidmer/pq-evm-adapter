@@ -1,8 +1,8 @@
 # PQ EVM Adapter
 
-Research framework for comparing post-quantum verifier profiles directly in the EVM. A common authorization kernel runs the same state-machine workload with either ML-DSA-44 or ML-DSA-87. Each deployment pins its chosen verifier and key, with no fallback. The framework has no global gas budget or chosen signature standard.
+Research framework for comparing post-quantum verifier profiles directly in the EVM. A common authorization kernel runs the same state-machine workload with ML-DSA-44 or either raw or registered ML-DSA-87. Each deployment pins its chosen verifier and key, with no fallback. The framework has no global gas budget or chosen signature standard.
 
-See [framework and benchmarks](docs/framework.md). The original standalone adapters remain as references; their earlier gas measurements are listed below.
+See [framework and benchmarks](docs/framework.md) and [the unchanged-EVM design and registration benchmark](docs/evm-boundary.md). The original standalone adapters remain as references; their earlier gas measurements are listed below.
 
 ## Run on Windows
 

@@ -25,4 +25,4 @@ ML-DSA-87 averaged about 1.60M gas per operation in the eight-operation batch, v
 
 ## Standard-setting criteria
 
-Choose defaults only after comparing false-accept behavior, security target, full gas at relevant message and batch sizes, key setup and rotation, bytecode size, and independent implementation evidence. Next candidate: authenticated ML-DSA-87 key precomputation, with enrollment cost reported separately from recurring verification. No profile has been selected as a framework-wide standard.
+Choose defaults only after comparing false-accept behavior, security target, full gas at relevant message and batch sizes, key setup and rotation, bytecode size, and independent implementation evidence. The [registered ML-DSA-87 candidate](evm-boundary.md) reports enrollment separately from recurring verification. Next measure cross-client equivalence and worst-case workload behavior. No profile has been selected as a framework-wide standard.

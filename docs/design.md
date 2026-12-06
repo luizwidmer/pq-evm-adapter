@@ -13,6 +13,6 @@ This is a two-instruction demonstration, not a general VM, wallet or audited ver
 ## Pinned upstream
 
 - [NIST FIPS 204](https://csrc.nist.gov/pubs/fips/204/final).
-- [SKALE ML-DSA implementation](https://github.com/skalenetwork/mldsa-solidity/tree/088fee22dcacfc788fbf79bcc1b62daf4f26a5cf), MIT. Only the verifier library and required interface are vendored. Our local builds use the repo-pinned Solidity 0.8.30, not a claim of reproducing upstream's published bytecode.
+- [SKALE ML-DSA implementation](https://github.com/skalenetwork/mldsa-solidity/tree/088fee22dcacfc788fbf79bcc1b62daf4f26a5cf), MIT. Only the verifier library, key factory, and required interface are vendored. Our local builds use the repo-pinned Solidity 0.8.30, not a claim of reproducing upstream's published bytecode.
 - [OpenZeppelin IERC165](https://github.com/OpenZeppelin/openzeppelin-contracts/tree/acd4ff74de833399287ed6b31b4debf6b2b35527), the dependency revision pinned by the SKALE tree, MIT.
 - [Fireblocks ML-DSA-44 benchmark verifier](https://github.com/fireblocks-labs/evm-ml-dsa-verifier/tree/cca262b537a5ac2ee55efb427e5c61de0308e566), MIT research code, separately deployed only in benchmark tests.

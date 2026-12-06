@@ -19,6 +19,7 @@ function compile() {
   if (compiled) return compiled;
   const entries = ['contracts/PQAdapter.sol', 'contracts/PQAdapter87.sol',
     'contracts/framework/PQFramework.sol', 'contracts/framework/MLDSAProfiles.sol',
+    'contracts/framework/MLDSA87RegisteredProfile.sol', 'vendor/skale/src/MLDSAKeyFactory.sol',
     'vendor/skale/src/MLDSA.sol', 'vendor/skale/src/IMLDSAVerifier.sol', ...readdirSync(new URL(artifactPath, root))
     .filter(name => name.endsWith('.sol')).map(name => artifactPath + name)];
   const input = {
@@ -306,4 +307,84 @@ test('one EVM service runs unchanged with either pinned PQ verifier profile', {t
       receipt.gasUsed + ', separate actual ' + separate);
 
   }
+});
+
+test('registered ML-DSA-87 is fail-closed and keeps verification in Solidity', {timeout: 120000}, async (t) => {
+  const contracts = compile();
+  const provider = await localEvm(t);
+  const deployer = await provider.getSigner(0);
+  const other = await provider.getSigner(1);
+  const cap = {gasLimit: 16_777_216n};
+  async function deploy(file, name, ...args) {
+    const a = contracts[file][name];
+    const f = new ContractFactory(a.abi, '0x' + a.evm.bytecode.object, deployer);
+    return (await f.deploy(...args, cap)).waitForDeployment();
+  }
+  const factory = await deploy('vendor/skale/src/MLDSAKeyFactory.sol', 'MLDSAKeyFactory');
+  const factoryHash = keccak256(await provider.getCode(factory.target));
+  const profileFile = 'contracts/framework/MLDSA87RegisteredProfile.sol';
+  await assert.rejects(() => deploy(profileFile, 'MLDSA87RegisteredProfile', factory.target, '0x' + '00'.repeat(32)));
+  const optimized = await deploy(profileFile, 'MLDSA87RegisteredProfile', factory.target, factoryHash);
+  const rawProfile = await deploy('contracts/framework/MLDSAProfiles.sol','MLDSA87RawProfile');
+  const { publicKey, privateKey } = generateKeyPairSync('ml-dsa-87');
+  const pk = hexlify(publicKey.export({format:'raw-public'}));
+  const keyData = '0x00' + pk.slice(2);
+  const keyBlob = await deployRuntime(deployer, keyData);
+  const pkHash = keccak256(pk);
+  const createService = async v => deploy('contracts/framework/PQFramework.sol', 'CounterService',
+    v.target, await v.profileId(), keccak256(await provider.getCode(v.target)),
+    keyBlob, keccak256(keyData), hexlify(randomBytes(32)));
+  const raw = await createService(rawProfile);
+  const registered = await createService(optimized);
+  const deadline = BigInt((await provider.getBlock('latest')).timestamp + 600);
+  const action = AbiCoder.defaultAbiCoder().encode(['uint256','uint256'], [1,7]);
+  const signFor = async wrapped => hexlify(sign(null,
+    getBytes(await wrapped.signingMessage(0, deadline, action)), privateKey));
+  const sig = await signFor(registered);
+  const registration = factory.connect(other);
+  const tryRegistered = () => registered.execute.staticCall(0, deadline, action, sig, cap);
+  const rejectsIncomplete = () => assert.rejects(tryRegistered, e => e.revert?.name === 'InvalidSignature');
+  await rejectsIncomplete();
+  const regT = await (await registration.registerT(2, pk, cap)).wait();
+  assert.equal(regT.status, 1);
+  const regA0 = await (await registration.registerAPart(2, pk, 0, cap)).wait();
+  assert.equal(regA0.status, 1);
+  assert.equal(await factory.isRegistered(2, pkHash), false);
+  await rejectsIncomplete();
+  const regA1 = await (await registration.registerAPart(2, pk, 1, cap)).wait();
+  assert.equal(regA1.status, 1);
+  assert.equal(await factory.isRegistered(2, pkHash), true);
+  assert.equal(await factory.isRegistered(2, keccak256(hexlify(randomBytes(32)))), false);
+  const altered = AbiCoder.defaultAbiCoder().encode(['uint256','uint256'], [1,8]);
+  await assert.rejects(registered.execute.staticCall(0, deadline, altered, sig, cap),
+    e => e.revert?.name === 'InvalidSignature');
+  const rawReceipt = await (await raw.connect(other).execute(0, deadline, action, await signFor(raw), cap)).wait();
+  const optReceipt = await (await registered.connect(other).execute(0, deadline, action, sig, cap)).wait();
+  assert.equal(rawReceipt.status, 1);
+  assert.equal(optReceipt.status, 1);
+  assert.equal(await raw.value(), 7n);
+  assert.equal(await registered.value(), 7n);
+  assert.equal(await registered.nonce(), 1n);
+  assert(optReceipt.gasUsed < rawReceipt.gasUsed);
+  t.diagnostic('ML-DSA-87 key enrollment gas T/A0/A1: ' +
+    [regT.gasUsed,regA0.gasUsed,regA1.gasUsed].join('/'));
+  t.diagnostic('Framework ML-DSA-87 raw vs registered full-tx ADD gas: ' +
+    rawReceipt.gasUsed + '/' + optReceipt.gasUsed);
+  const sub = AbiCoder.defaultAbiCoder().encode(['uint256','uint256'], [2,3]);
+  const mixed = '0x' + (action.slice(2) + sub.slice(2)).repeat(4);
+  const submitBatch = async service => {
+    const msg = await service.signingMessage(1, deadline, mixed);
+    const signature = hexlify(sign(null, getBytes(msg), privateKey));
+    return (await service.connect(other).execute(1, deadline, mixed, signature, cap)).wait();
+  };
+  const rawBatch = await submitBatch(raw);
+  const registeredBatch = await submitBatch(registered);
+  assert.equal(rawBatch.status, 1);
+  assert.equal(registeredBatch.status, 1);
+  assert.equal(await raw.value(), 23n);
+  assert.equal(await registered.value(), 23n);
+  assert(registeredBatch.gasUsed < rawBatch.gasUsed);
+  t.diagnostic('Framework ML-DSA-87 raw vs registered eight-action batch gas: ' +
+    rawBatch.gasUsed + '/' + registeredBatch.gasUsed);
+
 });
