@@ -19,7 +19,7 @@ function compile() {
   if (compiled) return compiled;
   const entries = ['contracts/PQAdapter.sol', 'contracts/PQAdapter87.sol',
     'contracts/framework/PQFramework.sol', 'contracts/framework/MLDSAProfiles.sol',
-    'contracts/framework/MLDSA87RegisteredProfile.sol', 'vendor/skale/src/MLDSAKeyFactory.sol',
+    'contracts/framework/SLHDSASHA2_128sProfile.sol', 'vendor/glaux/src/GlauxSlhVerifier.sol', 'contracts/framework/MLDSA87RegisteredProfile.sol', 'vendor/skale/src/MLDSAKeyFactory.sol',
     'vendor/skale/src/MLDSA.sol', 'vendor/skale/src/IMLDSAVerifier.sol', ...readdirSync(new URL(artifactPath, root))
     .filter(name => name.endsWith('.sol')).map(name => artifactPath + name)];
   const input = {
@@ -387,4 +387,77 @@ test('registered ML-DSA-87 is fail-closed and keeps verification in Solidity', {
   t.diagnostic('Framework ML-DSA-87 raw vs registered eight-action batch gas: ' +
     rawBatch.gasUsed + '/' + registeredBatch.gasUsed);
 
+});
+
+test('hash-based SLH-DSA and ML-DSA-44 authorize the same workload', {timeout: 120000}, async (t) => {
+  const contracts = compile();
+  const provider = await localEvm(t);
+  const owner = await provider.getSigner(0);
+  const relayer = await provider.getSigner(1);
+  const gas = {gasLimit: 16_777_216n};
+  async function deploy(file, name, ...args) {
+    const a = contracts[file][name];
+    return (await new ContractFactory(a.abi, '0x' + a.evm.bytecode.object, owner)
+      .deploy(...args, gas)).waitForDeployment();
+  }
+  const slh = await deploy('vendor/glaux/src/GlauxSlhVerifier.sol', 'GlauxSlhVerifier');
+  const vectors = JSON.parse(read('test/vectors/slh-sha2-128s-acvp.json'));
+  assert.deepEqual(vectors.map(v => v.testPassed), [false, true]);
+  for (const v of vectors) {
+    assert.equal(await slh.verifyPure(v.pk, v.context, v.message, v.signature, gas), v.testPassed, v.id);
+  }
+  const profilePath = 'contracts/framework/SLHDSASHA2_128sProfile.sol';
+  await assert.rejects(() => deploy(profilePath, 'SLHDSASHA2_128sProfile', slh.target, '0x' + '00'.repeat(32)));
+  const hashBased = await deploy(profilePath, 'SLHDSASHA2_128sProfile', slh.target,
+    keccak256(await provider.getCode(slh.target)));
+  const shake = await deployRuntime(owner, read('vendor/fireblocks/helpers/f1600_170.hex'));
+  const latticeVerifier = await deploy(artifactPath + 'MLDSA44Verifier.sol', 'MLDSA44Verifier', shake);
+  const latticeBased = await deploy('contracts/framework/MLDSAProfiles.sol', 'MLDSA44ExpandedProfile',
+    latticeVerifier.target);
+  const deadline = BigInt((await provider.getBlock('latest')).timestamp + 600);
+  const encode = (op, value) => AbiCoder.defaultAbiCoder().encode(['uint256','uint256'], [op, value]);
+  const single = encode(1, 7);
+  const batch = '0x' + (single.slice(2) + encode(2,3).slice(2)).repeat(4);
+  for (const [algorithm, profile, expectedBytes] of [
+    ['slh-dsa-sha2-128s', hashBased, 7856], ['ml-dsa-44', latticeBased, 2420]
+  ]) {
+    const pair = generateKeyPairSync(algorithm);
+    const keyCode = profile === hashBased
+      ? '0x00' + Buffer.from(pair.publicKey.export({format:'raw-public'})).toString('hex')
+      : keyBlobFor(pair.publicKey);
+    const keyBlob = await deployRuntime(owner, keyCode);
+    const service = (await deploy('contracts/framework/PQFramework.sol','CounterService',
+      profile.target, await profile.profileId(), keccak256(await provider.getCode(profile.target)),
+      keyBlob, keccak256(keyCode), hexlify(randomBytes(32)))).connect(relayer);
+    const execute = async (nonce, action) => {
+      const msg = getBytes(await service.signingMessage(nonce, deadline, action));
+      const sig = sign(null, msg, pair.privateKey);
+      assert.equal(sig.length, expectedBytes);
+      assert.equal(verify(null, msg, pair.publicKey, sig), true);
+      if (profile === hashBased && nonce === 0) {
+        await assert.rejects(service.execute.staticCall(nonce, deadline, encode(1,8), sig, gas),
+          e => e.revert?.name === 'InvalidSignature');
+        await assert.rejects(service.execute.staticCall(nonce, deadline, action, sig.subarray(1), gas),
+          e => e.revert?.name === 'InvalidSignature');
+        const wrong = generateKeyPairSync(algorithm);
+        await assert.rejects(service.execute.staticCall(nonce, deadline, action, sign(null, msg, wrong.privateKey), gas),
+          e => e.revert?.name === 'InvalidSignature');
+        assert.equal(await service.nonce(), 0n);
+        assert.equal(await service.value(), 0n);
+      }
+      const tx = await service.execute(nonce, deadline, action, sig, gas);
+      const receipt = await tx.wait();
+      assert.equal(receipt.status, 1);
+      await assert.rejects(service.execute.staticCall(nonce, deadline, action, sig, gas),
+        e => e.revert?.name === 'InvalidNonce');
+      return [receipt.gasUsed, getBytes(tx.data).length];
+    };
+    const add = await execute(0, single);
+    assert.equal(await service.value(), 7n);
+    const mixed = await execute(1, batch);
+    assert.equal(await service.value(), 23n);
+    assert.equal(await service.nonce(), 2n);
+    t.diagnostic(algorithm + ' category 1: ADD ' + add.join(' gas / ') +
+      ' calldata bytes, batch ' + mixed.join(' gas / ') + ' calldata bytes');
+  }
 });
