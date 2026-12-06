@@ -6,7 +6,7 @@ import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { readFileSync, readdirSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { ContractFactory, JsonRpcProvider, getBytes, hexlify, keccak256 } from 'ethers';
+import { AbiCoder, ContractFactory, JsonRpcProvider, getBytes, hexlify, keccak256 } from 'ethers';
 import solc from 'solc';
 
 const root = new URL('../', import.meta.url);
@@ -18,6 +18,7 @@ let compiled;
 function compile() {
   if (compiled) return compiled;
   const entries = ['contracts/PQAdapter.sol', 'contracts/PQAdapter87.sol',
+    'contracts/framework/PQFramework.sol', 'contracts/framework/MLDSAProfiles.sol',
     'vendor/skale/src/MLDSA.sol', 'vendor/skale/src/IMLDSAVerifier.sol', ...readdirSync(new URL(artifactPath, root))
     .filter(name => name.endsWith('.sol')).map(name => artifactPath + name)];
   const input = {
@@ -201,4 +202,108 @@ test('ML-DSA-87 is the direct EVM baseline with no downgrade', {timeout: 120000}
   assert.equal(await guest.nonce(), 2n);
   t.diagnostic('ML-DSA-87 ADD transaction gas: ' + first.gasUsed);
   t.diagnostic('ML-DSA-87 SUB transaction gas: ' + second.gasUsed);
+});
+
+test('one EVM service runs unchanged with either pinned PQ verifier profile', {timeout: 120000}, async (t) => {
+  const c = compile();
+  const provider = await localEvm(t);
+  const owner = await provider.getSigner(0);
+  const relayer = await provider.getSigner(1);
+  const deploy = async (file, name, ...args) => {
+    const a = c[file][name];
+    return (await new ContractFactory(a.abi, '0x' + a.evm.bytecode.object, owner).deploy(...args))
+      .waitForDeployment();
+  };
+  const profileFile = 'contracts/framework/MLDSAProfiles.sol';
+  const frameworkFile = 'contracts/framework/PQFramework.sol';
+  const helper = await deployRuntime(owner, read('vendor/fireblocks/helpers/f1600_170.hex'));
+  const underlying44 = await deploy(artifactPath + 'MLDSA44Verifier.sol', 'MLDSA44Verifier', helper);
+  const v44 = await deploy(profileFile, 'MLDSA44ExpandedProfile', underlying44.target);
+  const v87 = await deploy(profileFile, 'MLDSA87RawProfile');
+  const key44 = generateKeyPairSync('ml-dsa-44');
+  const key87 = generateKeyPairSync('ml-dsa-87');
+  const data44 = keyBlobFor(key44.publicKey);
+  const data87 = '0x00' + key87.publicKey.export({format:'raw-public'}).toString('hex');
+  const blob44 = await deployRuntime(owner, data44);
+  const blob87 = await deployRuntime(owner, data87);
+  const id44 = await v44.profileId();
+  const id87 = await v87.profileId();
+  assert.notEqual(id44, id87);
+  const backendHash44 = keccak256(await provider.getCode(v44.target));
+  const backendHash87 = keccak256(await provider.getCode(v87.target));
+  const salt = hexlify(randomBytes(32));
+  const newService = (backend, id, backendHash, key, keyHash) =>
+    deploy(frameworkFile, 'CounterService', backend.target, id, backendHash, key, keyHash, salt);
+  await assert.rejects(() => newService(v44, id87, backendHash44, blob44, keccak256(data44)));
+  await assert.rejects(() => newService(v87, id87, backendHash44, blob87, keccak256(data87)));
+  await assert.rejects(() => newService(v87, id87, backendHash87, blob44, keccak256(data44)));
+  await assert.rejects(() => newService(v87, id87, backendHash87, blob87, keccak256(data44)));
+  const service44 = await newService(v44, id44, backendHash44, blob44, keccak256(data44));
+  const service87 = await newService(v87, id87, backendHash87, blob87, keccak256(data87));
+  assert.equal(await service44.profileId(), id44);
+  assert.equal(await service87.profileId(), id87);
+  const deadline = BigInt((await provider.getBlock('latest')).timestamp + 600);
+  const add = AbiCoder.defaultAbiCoder().encode(['uint8','uint256'], [1,7]);
+  const sub = AbiCoder.defaultAbiCoder().encode(['uint8','uint256'], [2,3]);
+  assert.notEqual(await service44.signingMessage(0, deadline, add), await service87.signingMessage(0, deadline, add));
+  const gas = {gasLimit: 16_777_216n}; // Local chain limit, not a framework policy.
+  const signed = async (service, pair, nonce, action, expiry=deadline) =>
+    hexlify(sign(null, getBytes(await service.signingMessage(nonce, expiry, action)), pair.privateKey));
+  const wrongProfile = await signed(service87, key44, 0, add);
+  await assert.rejects(service87.execute.staticCall(0, deadline, add, wrongProfile, gas),
+    e => e.revert?.name === 'InvalidSignature');
+  for (const [label, service, pair] of [['44',service44,key44], ['87',service87,key87]]) {
+    const forged = await signed(service, pair, 0, sub);
+    await assert.rejects(service.execute.staticCall(0, deadline, add, forged, gas),
+      e => e.revert?.name === 'InvalidSignature');
+    const stale = await signed(service, pair, 0, add, 1);
+    await assert.rejects(service.execute.staticCall(0, 1, add, stale, gas),
+      e => e.revert?.name === 'Expired');
+    assert.equal(await service.nonce(), 0n);
+    assert.equal(await service.value(), 0n);
+    const a = await signed(service, pair, 0, add);
+    const connected = service.connect(relayer);
+    const first = await (await connected.execute(0, deadline, add, a, gas)).wait();
+    assert.equal(first.status, 1);
+    await assert.rejects(service.execute.staticCall(0, deadline, add, a, gas),
+      e => e.revert?.name === 'InvalidNonce');
+    const b = await signed(service, pair, 1, sub);
+    const second = await (await connected.execute(1, deadline, sub, b, gas)).wait();
+    assert.equal(second.status, 1);
+    assert.equal(await service.value(), 4n);
+    assert.equal(await service.nonce(), 2n);
+    t.diagnostic('Framework ML-DSA-' + label + ' full-tx gas ADD/SUB: ' + first.gasUsed + '/' + second.gasUsed);
+    const batch = '0x' + (add.slice(2) + sub.slice(2)).repeat(4);
+    const reordered = '0x' + (sub.slice(2) + add.slice(2)).repeat(4);
+    const batchSig = await signed(service, pair, 2, batch);
+    await assert.rejects(service.execute.staticCall(2, deadline, reordered, batchSig, gas),
+      e => e.revert?.name === 'InvalidSignature');
+    const badTail = AbiCoder.defaultAbiCoder().encode(['uint8','uint256'], [2,100]);
+    const bad = batch + badTail.slice(2);
+    await assert.rejects(service.execute.staticCall(2, deadline, bad, await signed(service, pair, 2, bad), gas),
+      e => e.revert?.name === 'InvalidInstruction');
+    assert.equal(await service.value(), 4n);
+    assert.equal(await service.nonce(), 2n);
+    const snapshot = await provider.send("evm_snapshot", []);
+    const receipt = await (await connected.execute(2, deadline, batch, batchSig, gas)).wait();
+    assert.equal(receipt.status, 1);
+    assert.equal(await service.value(), 20n);
+    assert.equal(await service.nonce(), 3n);
+    assert.equal(await provider.send("evm_revert", [snapshot]), true);
+    let separate = 0n;
+    for (let i=0; i<8; i++) {
+      const nonce = i + 2;
+      const op = i % 2 === 0 ? add : sub;
+      const single = await signed(service, pair, nonce, op);
+      const cost = await (await connected.execute(nonce, deadline, op, single, gas)).wait();
+      assert.equal(cost.status, 1);
+      separate += cost.gasUsed;
+    }
+    assert.equal(await service.value(), 20n);
+    assert.equal(await service.nonce(), 10n);
+    assert(receipt.gasUsed < separate);
+    t.diagnostic('Framework ML-DSA-' + label + ' eight actions: batched gas ' +
+      receipt.gasUsed + ', separate actual ' + separate);
+
+  }
 });

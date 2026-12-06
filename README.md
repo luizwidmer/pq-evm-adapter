@@ -1,6 +1,8 @@
 # PQ EVM Adapter
 
-Research prototype that verifies **ML-DSA-87 directly in the EVM** and authorizes a tiny ADD/SUB state machine. No new precompile, off-chain proof, or classical signature fallback is used. ML-DSA-44 remains a separate benchmark, not an option in the 87 adapter.
+Research framework for comparing post-quantum verifier profiles directly in the EVM. A common authorization kernel runs the same state-machine workload with either ML-DSA-44 or ML-DSA-87. Each deployment pins its chosen verifier and key, with no fallback. The framework has no global gas budget or chosen signature standard.
+
+See [framework and benchmarks](docs/framework.md). The original standalone adapters remain as references; their earlier gas measurements are listed below.
 
 ## Run on Windows
 
