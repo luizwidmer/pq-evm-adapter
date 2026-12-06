@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { generateKeyPairSync, randomBytes, sign, verify } from 'node:crypto';
+import { createPublicKey, decapsulate, encapsulate, generateKeyPairSync, randomBytes, sign, verify } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
@@ -18,7 +18,7 @@ let compiled;
 function compile() {
   if (compiled) return compiled;
   const entries = ['contracts/PQAdapter.sol', 'contracts/PQAdapter87.sol',
-    'contracts/framework/PQFramework.sol', 'contracts/framework/MLDSAProfiles.sol',
+    'contracts/framework/PQFramework.sol', 'contracts/framework/KEMKeyDirectory.sol', 'contracts/framework/MLDSAProfiles.sol',
     'contracts/framework/SLHDSASHA2_128sProfile.sol', 'vendor/glaux/src/GlauxSlhVerifier.sol', 'contracts/framework/MLDSA87RegisteredProfile.sol', 'vendor/skale/src/MLDSAKeyFactory.sol',
     'vendor/skale/src/MLDSA.sol', 'vendor/skale/src/IMLDSAVerifier.sol', ...readdirSync(new URL(artifactPath, root))
     .filter(name => name.endsWith('.sol')).map(name => artifactPath + name)];
@@ -460,4 +460,71 @@ test('hash-based SLH-DSA and ML-DSA-44 authorize the same workload', {timeout: 1
     t.diagnostic(algorithm + ' category 1: ADD ' + add.join(' gas / ') +
       ' calldata bytes, batch ' + mixed.join(' gas / ') + ' calldata bytes');
   }
+});
+
+test('a PQ-authorized directory binds an off-chain ML-KEM-1024 key', {timeout: 120000}, async (t) => {
+  const cs = compile();
+  const provider = await localEvm(t);
+  const owner = await provider.getSigner(0);
+  const relayer = await provider.getSigner(1);
+  const gas = {gasLimit: 16_777_216n};
+  async function deploy(path, name, ...args) {
+    const a = cs[path][name];
+    return (await new ContractFactory(a.abi, '0x' + a.evm.bytecode.object, owner)
+      .deploy(...args, gas)).waitForDeployment();
+  }
+  const signer = generateKeyPairSync('slh-dsa-sha2-128s');
+  const signerCode = '0x00' + Buffer.from(signer.publicKey.export({format:'raw-public'})).toString('hex');
+  const keyBlob = await deployRuntime(owner, signerCode);
+  const slh = await deploy('vendor/glaux/src/GlauxSlhVerifier.sol', 'GlauxSlhVerifier');
+  const profile = await deploy('contracts/framework/SLHDSASHA2_128sProfile.sol', 'SLHDSASHA2_128sProfile',
+    slh.target, keccak256(await provider.getCode(slh.target)));
+  const directory = (await deploy('contracts/framework/KEMKeyDirectory.sol','KEMKeyDirectory',
+    profile.target, await profile.profileId(), keccak256(await provider.getCode(profile.target)),
+    keyBlob, keccak256(signerCode), hexlify(randomBytes(32)))).connect(relayer);
+  const suite = keccak256(Buffer.from('ML-KEM-1024/FIPS203/raw/v1'));
+  const zero = '0x' + '00'.repeat(32);
+  const pair = generateKeyPairSync('ml-kem-1024');
+  const other = generateKeyPairSync('ml-kem-1024');
+  const raw = key => Buffer.from(key.export({format:'raw-public'}));
+  const first = raw(pair.publicKey);
+  const second = raw(other.publicKey);
+  assert.equal(first.length, 1568);
+  const now = BigInt((await provider.getBlock('latest')).timestamp);
+  const ttl = now + 600n;
+  const encode = (id, hash, expiry) => AbiCoder.defaultAbiCoder().encode(
+    ['bytes32','bytes32','uint64'], [id,hash,expiry]);
+  const record = encode(suite, keccak256(first), ttl);
+  const substitute = encode(suite, keccak256(second), ttl);
+  const signed = async (nonce, action) => sign(null,
+    getBytes(await directory.signingMessage(nonce, ttl, action)), signer.privateKey);
+  assert.deepEqual(Array.from(await directory.activeKey()), [0n,zero,zero,0n]);
+  const sig = await signed(0, record);
+  await assert.rejects(directory.execute.staticCall(0, ttl, substitute, sig, gas),
+    e => e.revert?.name === 'InvalidSignature');
+  const receipt = await (await directory.execute(0, ttl, record, sig, gas)).wait();
+  assert.equal(receipt.status, 1);
+  await assert.rejects(directory.execute.staticCall(0, ttl, record, sig, gas),
+    e => e.revert?.name === 'InvalidNonce');
+  const [version, learnedSuite, commitment, expiry] = await directory.activeKey();
+  assert.equal(version, 1n);
+  assert.equal(learnedSuite, suite);
+  assert.equal(expiry, ttl);
+  assert.notEqual(keccak256(second), commitment);
+  assert.equal(keccak256(first), commitment);
+  const downloaded = createPublicKey({key:first,format:'raw-public',asymmetricKeyType:'ml-kem-1024'});
+  const {ciphertext, sharedKey} = encapsulate(downloaded);
+  assert.equal(ciphertext.length, 1568);
+  assert.equal(sharedKey.length, 32);
+  assert.deepEqual(decapsulate(pair.privateKey, ciphertext), sharedKey);
+  assert.notDeepEqual(decapsulate(other.privateKey, ciphertext), sharedKey);
+  const rotation = await (await directory.execute(1, ttl, substitute, await signed(1, substitute), gas)).wait();
+  assert.equal(rotation.status, 1);
+  assert.deepEqual(Array.from(await directory.activeKey()), [2n,suite,keccak256(second),ttl]);
+  const revoked = encode(zero,zero,0);
+  const revokeReceipt = await (await directory.execute(2, ttl, revoked, await signed(2, revoked), gas)).wait();
+  assert.equal(revokeReceipt.status, 1);
+  assert.deepEqual(Array.from(await directory.activeKey()), [3n,zero,zero,0n]);
+  t.diagnostic('KEM directory register / rotate / revoke gas (includes SLH signature): ' +
+    [receipt.gasUsed, rotation.gasUsed, revokeReceipt.gasUsed].join('/'));
 });

@@ -4,6 +4,8 @@ Research framework for comparing post-quantum verifier profiles directly in the 
 
 See [framework and benchmarks](docs/framework.md) and [the unchanged-EVM design and registration benchmark](docs/evm-boundary.md). See the [cross-family benchmark](docs/primitive-comparison.md) for the SLH-DSA comparison. The original standalone adapters remain as references; their earlier gas measurements are listed below.
 
+A separate [key-establishment prototype](docs/key-establishment.md) uses the EVM to authenticate public ML-KEM key commitments; the actual exchange stays off-chain.
+
 ## Run on Windows
 
 Requires Node 26 and Python 3. On Windows x64:
@@ -13,7 +15,7 @@ npm ci --ignore-scripts
 npm test
 ```
 
-The tests start a disposable Anvil Osaka node on loopback with chain ID 31337. They use temporary OpenSSL ML-DSA and SLH-DSA keys, not wallets or funds. The contracts refuse other chain IDs as an accidental-deployment guard, not proof of network identity. The test script uses a V8 flag to avoid a solc.js WASM tiering fault observed on Node 26.
+The tests start a disposable Anvil Osaka node on loopback with chain ID 31337. They use temporary OpenSSL ML-DSA, SLH-DSA and ML-KEM keys, not wallets or funds. The contracts refuse other chain IDs as an accidental-deployment guard, not proof of network identity. The test script uses a V8 flag to avoid a solc.js WASM tiering fault observed on Node 26.
 
 ## Measured locally
 
