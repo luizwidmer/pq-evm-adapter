@@ -1,0 +1,204 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { generateKeyPairSync, randomBytes, sign, verify } from 'node:crypto';
+import { spawn, spawnSync } from 'node:child_process';
+import { createServer } from 'node:net';
+import { fileURLToPath } from 'node:url';
+import { readFileSync, readdirSync } from 'node:fs';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { ContractFactory, JsonRpcProvider, getBytes, hexlify, keccak256 } from 'ethers';
+import solc from 'solc';
+
+const root = new URL('../', import.meta.url);
+const read = (p) => readFileSync(new URL(p, root), 'utf8');
+const artifactPath = 'vendor/fireblocks/src/';
+const localChain = 31337;
+
+let compiled;
+function compile() {
+  if (compiled) return compiled;
+  const entries = ['contracts/PQAdapter.sol', 'contracts/PQAdapter87.sol',
+    'vendor/skale/src/MLDSA.sol', 'vendor/skale/src/IMLDSAVerifier.sol', ...readdirSync(new URL(artifactPath, root))
+    .filter(name => name.endsWith('.sol')).map(name => artifactPath + name)];
+  const input = {
+    language: 'Solidity', sources: Object.fromEntries(entries.map(path => [path, { content: read(path) }]).concat([[
+      "@openzeppelin/contracts/utils/introspection/IERC165.sol",
+      { content: read("vendor/openzeppelin/contracts/utils/introspection/IERC165.sol") }
+    ]])),
+    settings: {
+      optimizer: { enabled: true, runs: 10000 }, viaIR: true, evmVersion: 'osaka',
+      outputSelection: { '*': { '*': ['abi', 'evm.bytecode.object'] } }
+    }
+  };
+  const result = JSON.parse(solc.compile(JSON.stringify(input)));
+  assert.equal((result.errors ?? []).filter(e => e.severity === 'error').map(e => e.formattedMessage).join('\n'), '');
+  return (compiled = result.contracts);
+}
+
+function keyBlobFor(publicKey) {
+  const raw = publicKey.export({ format: 'raw-public' });
+  assert.equal(raw.length, 1312);
+  const tool = new URL('vendor/fireblocks/prepare/prepare.py', root);
+  const result = spawnSync('python', [fileURLToPath(tool)], {
+    encoding: 'utf8', input: raw.toString('hex') + '\n', windowsHide: true
+  });
+  assert.equal(result.status, 0, result.stderr || result.error?.message);
+  const blob = '0x' + result.stdout.trim().replace(/^0x/i, '');
+  assert.equal(getBytes(blob).length, 20545);
+  return blob;
+}
+
+async function deployRuntime(signer, runtime) {
+  const raw = runtime.trim().replace(/^0x/i, '');
+  const size = (raw.length / 2).toString(16).padStart(4, '0');
+  const receipt = await (await signer.sendTransaction({
+    data: '0x61' + size + '600e60003961' + size + '6000f3' + raw, gasLimit: 8_000_000
+  })).wait();
+  assert.equal(receipt.status, 1);
+  assert.equal(keccak256(await signer.provider.getCode(receipt.contractAddress)), keccak256('0x' + raw));
+  return receipt.contractAddress;
+}
+
+async function freePort() {
+  const server = createServer();
+  await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
+  const {port} = server.address();
+  await new Promise((resolve, reject) => server.close(e => e ? reject(e) : resolve()));
+  return port;
+}
+
+async function localEvm(t) {
+  const port = await freePort();
+  const exe = new URL('node_modules/@foundry-rs/anvil-win32-amd64/bin/anvil.exe', root);
+  const proc = spawn(fileURLToPath(exe), [
+    '--host', '127.0.0.1', '--port', String(port), '--chain-id', String(localChain),
+    '--hardfork', 'osaka', '--silent'
+  ], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
+  let failure;
+  let stderr = '';
+  proc.on('error', e => { failure = e; });
+  proc.stderr.on('data', buf => { stderr += buf; });
+  const provider = new JsonRpcProvider('http://127.0.0.1:' + port, localChain, { staticNetwork: true });
+  t.after(() => { provider.destroy(); if (proc.exitCode === null) proc.kill(); });
+  let chain;
+  let connectionError;
+  for (let i=0; i<80; i++) {
+    if (failure) throw failure;
+    if (proc.exitCode !== null) throw Error('Anvil exited: ' + stderr);
+    try { chain = await provider.send('eth_chainId', []); break; } catch (error) { connectionError=error; await sleep(125); }
+  }
+  assert.equal(Number(chain), localChain, stderr || connectionError?.message);
+  return provider;
+}
+
+test('ML-DSA-44 verifier and signed guest instructions run directly in the EVM', { timeout: 120000 }, async (t) => {
+  const contracts = compile();
+  const provider = await localEvm(t);
+  const deployer = await provider.getSigner(0);
+  const relayer = await provider.getSigner(1);
+  assert.notEqual(await deployer.getAddress(), await relayer.getAddress());
+  const helper = await deployRuntime(deployer, read('vendor/fireblocks/helpers/f1600_170.hex'));
+  const {publicKey, privateKey} = generateKeyPairSync('ml-dsa-44');
+  const blobBytes = keyBlobFor(publicKey);
+  const blob = await deployRuntime(deployer, blobBytes);
+
+  async function deploy(path, name, ...args) {
+    const artifact = contracts[path][name];
+    const factory = new ContractFactory(artifact.abi, '0x' + artifact.evm.bytecode.object, deployer);
+    return (await factory.deploy(...args)).waitForDeployment();
+  }
+
+  const verifier = await deploy(artifactPath + 'MLDSA44Verifier.sol', 'MLDSA44Verifier', helper);
+  const createGuest = () => deploy('contracts/PQAdapter.sol', 'PQAdapter',
+    verifier.target, blob, keccak256(blobBytes), hexlify(randomBytes(32)));
+  const guest = await createGuest();
+  const otherGuest = await createGuest();
+  const deadline = BigInt((await provider.getBlock('latest')).timestamp + 600);
+
+  async function signed(nonce, expiry, opcode, operand, key=privateKey) {
+    const message = getBytes(await guest.signingMessage(nonce, expiry, opcode, operand));
+    return hexlify(sign(null, message, key));
+  }
+  const valid = await signed(0, deadline, 1, 7);
+  const message = await guest.signingMessage(0, deadline, 1, 7);
+  assert(verify(null, getBytes(message), publicKey, getBytes(valid)));
+  assert(await verifier.verify(blob, message, valid));
+  const gas = {gasLimit: 5_000_000};
+  async function rejects(fn, name) {
+    await assert.rejects(fn, e => e.revert?.name === name, name);
+  }
+
+  await t.test('wrong key, tampered instruction, short signature and cross-contract replay fail', async () => {
+    const wrongKey = generateKeyPairSync('ml-dsa-44').privateKey;
+    const wrongSignature = await signed(0, deadline, 1, 7, wrongKey);
+    await rejects(() => guest.execute.staticCall(0, deadline, 1, 7, wrongSignature, gas), 'InvalidSignature');
+    await rejects(() => guest.execute.staticCall(0, deadline, 1, 8, valid, gas), 'InvalidSignature');
+    await rejects(() => guest.execute.staticCall(0, deadline, 1, 7, '0x', gas), 'InvalidSignature');
+    await rejects(() => otherGuest.execute.staticCall(0, deadline, 1, 7, valid, gas), 'InvalidSignature');
+    assert.equal(await guest.nonce(), 0n);
+    assert.equal(await guest.value(), 0n);
+  });
+
+  await t.test('independent relayer can apply ADD then SUB; consumed nonce and expired request fail', async () => {
+    const tx = await guest.connect(relayer).execute(0, deadline, 1, 7, valid, gas);
+    const receipt = await tx.wait();
+    assert.equal(receipt.status, 1);
+    t.diagnostic('ADD transaction gas: ' + receipt.gasUsed.toString());
+    assert.equal(await guest.value(), 7n);
+    assert.equal(await guest.nonce(), 1n);
+    await rejects(() => guest.execute.staticCall(0, deadline, 1, 7, valid, gas), 'InvalidNonce');
+    const stale = await signed(1, 1, 2, 3);
+    await rejects(() => guest.execute.staticCall(1, 1, 2, 3, stale, gas), 'Expired');
+    const underflow = await signed(1, deadline, 2, 8);
+    await rejects(() => guest.execute.staticCall(1, deadline, 2, 8, underflow, gas), 'InvalidInstruction');
+    const sub = await signed(1, deadline, 2, 3);
+    const second = await (await guest.connect(relayer).execute(1, deadline, 2, 3, sub, gas)).wait();
+    assert.equal(second.status, 1);
+    t.diagnostic('SUB transaction gas: ' + second.gasUsed.toString());
+    assert.equal(await guest.value(), 4n);
+    assert.equal(await guest.nonce(), 2n);
+  });
+});
+test('ML-DSA-87 is the direct EVM baseline with no downgrade', {timeout: 120000}, async (t) => {
+  const a = compile()['contracts/PQAdapter87.sol'].PQAdapter87;
+  const provider = await localEvm(t);
+  const deployer = await provider.getSigner(0);
+  const relayer = await provider.getSigner(1);
+  const { publicKey, privateKey } = generateKeyPairSync('ml-dsa-87');
+  const raw = publicKey.export({format: 'raw-public'});
+  assert.equal(raw.length, 2592);
+  const blobBytes = '0x00' + raw.toString('hex');
+  const blob = await deployRuntime(deployer, blobBytes);
+  const factory = new ContractFactory(a.abi, '0x' + a.evm.bytecode.object, deployer);
+  const guest = await (await factory.deploy(blob, keccak256(blobBytes), hexlify(randomBytes(32)))).waitForDeployment();
+  const deadline = BigInt((await provider.getBlock('latest')).timestamp + 600);
+  const cap = 16_777_216n;
+  const opts = {gasLimit: cap};
+  async function signature(nonce, opcode, operand, key=privateKey) {
+    const message = getBytes(await guest.signingMessage(nonce, deadline, opcode, operand));
+    return hexlify(sign(null, message, key));
+  }
+  const add = await signature(0, 1, 7);
+  assert.equal(getBytes(add).length, 4627);
+  assert(verify(null, getBytes(await guest.signingMessage(0, deadline, 1, 7)), publicKey, getBytes(add)));
+  const wrongKey = generateKeyPairSync('ml-dsa-87').privateKey;
+  const wrong = await signature(0, 1, 7, wrongKey);
+  const downgrade = await signature(0, 1, 7, generateKeyPairSync('ml-dsa-44').privateKey);
+  for (const [operand, sig] of [[7, wrong], [8, add], [7, downgrade]]) {
+    await assert.rejects(guest.execute.staticCall(0, deadline, 1, operand, sig, opts),
+      e => e.revert?.name === 'InvalidSignature');
+  }
+  const connected = guest.connect(relayer);
+  const first = await (await connected.execute(0, deadline, 1, 7, add, opts)).wait();
+  assert.equal(first.status, 1);
+  assert(first.gasUsed < cap);
+  await assert.rejects(guest.execute.staticCall(0, deadline, 1, 7, add, opts),
+    e => e.revert?.name === 'InvalidNonce');
+  const second = await (await connected.execute(1, deadline, 2, 3, await signature(1, 2, 3), opts)).wait();
+  assert.equal(second.status, 1);
+  assert(second.gasUsed < cap);
+  assert.equal(await guest.value(), 4n);
+  assert.equal(await guest.nonce(), 2n);
+  t.diagnostic('ML-DSA-87 ADD transaction gas: ' + first.gasUsed);
+  t.diagnostic('ML-DSA-87 SUB transaction gas: ' + second.gasUsed);
+});

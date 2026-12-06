@@ -1,0 +1,1 @@
+{"name":"pq-evm-adapter","version":"0.1.0","private":true,"type":"module","engines":{"node":">=26"},"scripts":{"test":"node --no-wasm-tier-up --test test/*.test.mjs"},"devDependencies":{"@foundry-rs/anvil-win32-amd64":"1.7.1","ethers":"6.15.0","solc":"0.8.30"}}
