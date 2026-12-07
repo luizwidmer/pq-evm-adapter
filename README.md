@@ -1,44 +1,147 @@
 # PQ EVM Adapter
 
-Research framework for comparing post-quantum verifier profiles directly in the EVM. A common authorization kernel runs the same state-machine workload with expanded ML-DSA-44, raw ML-DSA-65, raw or registered ML-DSA-87, or hash-based SLH-DSA-SHA2-128s. Each deployment pins its chosen verifier and key, with no fallback. The framework has no global gas budget or chosen signature standard.
+Post-quantum signature verification in Solidity on the **stock Osaka EVM**.
+The same authorization kernel runs with pinned ML-DSA-44, -65, -87 or
+SLH-DSA profiles. No new opcodes, precompiles or verifier fallback.
 
-See [framework and benchmarks](docs/framework.md) and [the unchanged-EVM design and registration benchmark](docs/evm-boundary.md). See the [cross-family benchmark](docs/primitive-comparison.md) for the SLH-DSA comparison. The original standalone adapters remain as references; their earlier gas measurements are listed below.
+**Latest adapter suite: 13 passed, 0 failed.** The app demos, native proof
+experiments and two-engine gas-repricing tests are reported separately below.
+Research only: no independent audit, mainnet deployment or production funds.
 
-A separate [key-establishment prototype](docs/key-establishment.md) uses the EVM to authenticate public ML-KEM key commitments; the actual exchange stays off-chain.
-
-Run the [deep-vault workload](docs/deep-vault-demo.md) with `npm run demo:vault`: make one deposit and authorize three partial withdrawals with the same PQ key.
-
-Run the [deposit-and-claim demo](docs/escrow-demo.md) with `npm run demo:escrow`: X deposits 1.25 test ETH, and Z claims the exact amount with post-quantum authorization.
-
-Run the [end-to-end adapter demo](docs/adapter-demo.md) with `npm run demo`: publish a signed key commitment on a stock EVM, encrypt off-chain, then rotate and revoke the key.
-
-A [curve-free proof prototype](docs/proof-transitions.md) checks a public Merkle state transition independently of the signing profile.
-
-See [canonical calldata packing](docs/calldata-packing.md) and the [EVM repricing study](docs/evm-repricing-study.md) for the no-new-opcode path.
+[Run the suite](#run-on-windows) · [Adapter tests](#adapter-tests) ·
+[Signature gas](#signature-gas) · [Application demos](#application-demos) ·
+[Packing and proofs](#packing-and-proofs) · [EIP experiment](#eip-experiment)
 
 ## Run on Windows
 
-Requires Node 26 and Python 3. On Windows x64:
+Windows x64, Node 26 and Python 3 (for the expanded ML-DSA-44 fixture):
 
 ```powershell
 npm ci --ignore-scripts
 npm test
+npm run demo
+npm run demo:escrow
+npm run demo:vault
 ```
 
-The tests start a disposable Anvil Osaka node on loopback with chain ID 31337. They use temporary OpenSSL ML-DSA, SLH-DSA and ML-KEM keys, not wallets or funds. The contracts refuse other chain IDs as an accidental-deployment guard, not proof of network identity. The test script uses a V8 flag to avoid a solc.js WASM tiering fault observed on Node 26.
+The suite boots disposable Anvil 1.7.1 Osaka nodes on loopback (chain ID 31337)
+and uses temporary keys and test ETH. The demos default to raw ML-DSA-87; append
+`-- slh-dsa-sha2-128s` to a demo command to use its hash-based alternative.
+The native Binius64 and Geth/REVM research runners have separate setup below.
 
-## Measured locally
+## Adapter tests
 
-| Profile | ADD | SUB |
+The Node runner counts **11 top-level cases plus 2 nested checks**. All passed.
+
+| Coverage | What passed |
+|---|---|
+| Standalone ML-DSA-44 (3, including nested checks) | Direct signature verification and relayed ADD/SUB; wrong key, short signature, tampered instruction, cross-contract replay and expired/consumed authorization rejected. |
+| Standalone ML-DSA-87 (1) | Direct verification and relayed ADD/SUB; wrong key, changed action, replay and a 44 signature rejected. |
+| Shared counter: ML-DSA-44, -65 and -87 (1) | All three profiles ran the same ADD/SUB and atomic batch; bad profile bindings, cross-parameter signatures, a wrong 65 key, changed order, invalid tail, expiry and replay rejected. |
+| Registered ML-DSA-87 (1) | Partial enrollment rejected; the same authorized state transition and batch worked after all three registration transactions. |
+| Hash-based signature (1) | SLH-DSA-SHA2-128s passed two NIST ACVP cases and the shared counter workload; invalid inputs rejected. |
+| ML-KEM-1024 directory (1) | Signed publish, rotate and revoke; wrong public key commitment rejected; independent parties derived the same secret off-chain. |
+| Public Merkle transition (1) | Exact one-leaf increment accepted; wrong roots, invalid witness, bad signature and stale state rejected. |
+| Packed counter (1) | Same results and signing semantics as ABI words; malformed and noncanonical encodings rejected. |
+| Off-chain envelope (3) | Empty, binary and max-size round trips, fresh encapsulation, recipient and record binding; damaged fields and invalid message sizes rejected. |
+
+See the [integration suite](test/adapter.test.mjs) and [envelope suite](test/envelope.test.mjs).
+
+## Signature gas
+
+**Full transactions, not verifier-only estimates.** Values are sample receipts
+on stock Osaka; setup is excluded unless stated. Samples from different runs
+can differ with the key, signature and calldata. The parameter sets and
+implementations differ: these are not equal-security or worst-case comparisons.
+
+| Profile | Signed ADD | Signed SUB | 8 signed separately | 8 actions, one signature |
+|---|---:|---:|---:|---:|
+| ML-DSA-44 expanded | 1,465,088 | 1,430,061 | 11,443,329 | 1,559,328 |
+| ML-DSA-65 raw | 8,322,209 | 8,288,691 | 66,307,765 | 8,514,300 |
+| ML-DSA-87 raw | 12,602,520 | 12,564,757 | 100,539,231 | 12,791,033 |
+| ML-DSA-87 registered | 5,495,577 | — | — | 5,688,187 |
+| SLH-DSA-SHA2-128s | 1,008,197 | — | — | 964,584 |
+
+Batching amortizes **one signer's** verification, not multiple signatures.
+Registered 87 cost **22,128,966 gas** to enroll across three transactions.
+It breaks even around the fourth signed counter call in the recorded
+[same-run comparison](docs/evm-boundary.md#measured-on-local-anvil),
+excluding shared setup. The standalone reference contracts measured
+**1,417,563 / 1,383,519** gas for 44 ADD/SUB and
+**12,520,189 / 12,486,067** for 87 ADD/SUB in earlier runs.
+See [method](docs/framework.md), [standalone design](docs/design.md) and
+[signature/calldata sizes](docs/primitive-comparison.md).
+
+## Application demos
+
+All demos passed with both signature profiles. They are adapter workloads,
+not separate products. The relayer/transaction envelope still uses normal
+EVM accounts.
+
+| Demo | Verified result | Full transaction gas, raw 87 / SLH-DSA |
+|---|---|---|
+| [ML-KEM key directory](docs/adapter-demo.md) | A 50-byte message encrypted off-chain to a 1,646-byte envelope; substituted key, stale record and revoked record rejected. | Publish **12.64M / 1.04M**; rotate **12.57M / 0.96M**; revoke **12.56M / 0.94M**. |
+| [Escrow](docs/escrow-demo.md) | X funded 1.25 test ETH; only Z could claim it once. An expired claim refunded only to X. | Deposit **45,268** and refund **34,825** for both; claim **12.59M / 1.01M**. |
+| [Fractional vault](docs/deep-vault-demo.md) | One 1.25 test ETH deposit funded payouts of 0.20, 0.35 and 0.70. Wrong recipients/amounts, overdraws and replays rejected. | Deposit **67,289** for both; withdrawals **12.58–12.60M / 0.93–1.00M** each. |
+
+The [ML-KEM layer](docs/key-establishment.md) authenticates a recipient's key
+commitment. Encryption stays off-chain; it does not authenticate senders
+or make the Ethereum transaction private.
+
+## Packing and proofs
+
+| Experiment | Result | What it does not prove |
+|---|---|---|
+| [Compact calldata](docs/calldata-packing.md) | Eight actions: **3,140 → 2,660 B** full calldata, **1,591,637 → 1,431,680 gas** (~10%). A later decoder change saved **1,379 gas** on decoder-only preview. | Not a chain gas-price change; decoder preview is not a receipt saving. |
+| [Public Merkle update](docs/proof-transitions.md) | Accepted a signed single-leaf change on stock EVM: **256 B witness**, **1,036,781 gas**. No pairings or trusted setup in this path. | Witness is public. Not ZK, a general proof system, or a drop-in BN254 replacement. |
+| [Private Binius64 proof](docs/private-counter-proof.md) | Native verification accepted the right roots/index and rejected mutations. Baseline **301,680 B**, **273–276 ms** to prove, **84–85 ms** to verify. Smallest one-update sample: **284,368 B** at another FRI rate. | No on-chain verifier, receipt or claim about equivalent Groth16 security. |
+| [Private proof batch](docs/private-counter-batching.md) | **16 ordered updates** in one **342,880 B** proof. Estimated stock calldata floor **13.69M gas total / 0.86M each**, before verification. | Native only; calldata floor is modeled, not transaction admission or measured execution gas. |
+
+<details>
+<summary>Native proof sizes and timings</summary>
+
+The [batch sweep](docs/private-counter-batching.md) measured the following at
+FRI rate 2. Proving and verification are native timings, not EVM timings.
+
+| Updates | Proof bytes | Prove / verify | Estimated calldata floor |
+|---:|---:|---:|---:|
+| 1 | 301,680 | 274 / 83 ms | 12.05M gas |
+| 2 | 306,288 | 322 / 92 ms | 12.24M gas |
+| 4 | 310,896 | 420 / 104 ms | 12.42M gas |
+| 8 | 315,504 | 612 / 132 ms | 12.60M gas |
+| 16 | 342,880 | 1,037 / 175 ms | 13.69M gas |
+
+An eight-update rate-3 run reached **295,696 B**, at **920 / 130 ms** and
+an estimated **11.81M gas** calldata floor. The [single-update rate sweep](docs/private-counter-proof.md)
+shows why smallest and fastest are different choices.
+
+</details>
+
+## EIP experiment
+
+The [draft](docs/eip-bitwise-repricing.md) changes only the static price of
+`AND`, `OR`, `XOR` and `NOT` from 3 to 2. In the
+[two-engine validation](docs/eip-bitwise-validation.md), **14 opcode fixtures**
+matched, and **four exact signed ADD replays** agreed in local Geth 1.17.10
+and REVM 34.0.0 on gas, state and events.
+
+| Signed replay | Stock → candidate gas | Saved |
 |---|---:|---:|
-| ML-DSA-87, raw public key | 12,520,189 | 12,486,067 |
-| ML-DSA-44, expanded key | 1,417,563 | 1,383,519 |
+| ML-DSA-44 expanded | 1,465,055 → 1,396,663 | 4.67% |
+| ML-DSA-87 raw | 12,603,825 → 11,965,549 | 5.06% |
+| ML-DSA-87 registered | 5,496,317 → 5,401,724 | 1.72% |
+| SLH-DSA-SHA2-128s | 970,838 → 967,079 | 0.39% |
 
-These are sample gas receipts for full transactions, including calldata and state updates. Key publication and deployment are separate. This is **not** a clean parameter-only comparison: the 44 reference publishes expanded key data, while the 87 path derives it on each verification. Both 87 samples fit beneath the 16,777,216 gas cap on the local chain. They do not establish a worst-case bound. The 87 tests reject tampering, the wrong key, 44 signatures and nonce replay.
-
-See [design](docs/design.md) for wire encoding, trust assumptions, and upstream pins. Do not deploy this research code with funds.
+ML-DSA-65 is covered by the stock-EVM suite, **not** by this repricing replay.
+The [earlier arithmetic/calldata price study](docs/evm-repricing-study.md)
+modeled only **0.42%** arithmetic savings for expanded 44 and zero for
+SLH-DSA in the sampled calls. That result is not a patched receipt.
+The draft is **not submitted or ready for activation**. Full-block cross-client
+and validator-hardware tests and zkEVM proving measurements remain open. The local mixed-Boolean timing pilot
+measured **4.34 ns/slot in stock Geth** and **2.20 ns/slot in stock REVM** on
+one Windows machine; it does not establish a whole-block safety margin.
 
 ## License
 
-The original project code and documentation are available under the [MIT License](LICENSE).
-Third-party material, including code in `vendor/`, retains its own licenses and notices.
+Original project code and documentation: [MIT](LICENSE). Third-party material,
+including code in `vendor/`, retains its own licenses and notices.
