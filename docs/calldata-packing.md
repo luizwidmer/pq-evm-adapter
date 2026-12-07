@@ -26,3 +26,18 @@ to the public/private proof formats or what can fit on Ethereum.
 `npm test` includes canonical encoding, malformed/trailing bytes, full-width
 values, overflow, and a cross-contract signature check. The original service
 is still present. This is a research-only local demo.
+
+## Decoder refinement
+
+This version keeps the wire format unchanged. It reads the opcode, size,
+and operands up to 30 bytes together in one decoder word. Full-width 31-
+and 32-byte operands use a second read; the length check runs before the
+operand is used. The original decoder remains solely in a test fixture
+for same-input comparison.
+
+For eight short actions, the decoder-only preview transaction gas estimate
+fell from **32,079 to 30,700** (1,379 gas or 4.3%, including the same
+transaction overhead on both sides). A differential test matches both
+decoders at 1-, 30-, 31- and 32-byte operands. This does not remove more
+transaction bytes, alter any signature, or demonstrate a separate 4.3%
+saving on the end-to-end signed call.

@@ -20,7 +20,7 @@ function compile() {
   const entries = ['contracts/PQAdapter.sol', 'contracts/PQAdapter87.sol',
     'contracts/framework/PackedCounterService.sol', 'contracts/framework/PQFramework.sol', 'contracts/framework/KEMKeyDirectory.sol', 'contracts/framework/ProofCounterService.sol', 'contracts/framework/MLDSAProfiles.sol',
     'contracts/framework/SLHDSASHA2_128sProfile.sol', 'vendor/glaux/src/GlauxSlhVerifier.sol', 'contracts/framework/MLDSA87RegisteredProfile.sol', 'vendor/skale/src/MLDSAKeyFactory.sol',
-    'vendor/skale/src/MLDSA.sol', 'vendor/skale/src/IMLDSAVerifier.sol', ...readdirSync(new URL(artifactPath, root))
+    'test/fixtures/PackedCounterBefore.sol', 'test/fixtures/PackedCounterAfter.sol', 'vendor/skale/src/MLDSA.sol', 'vendor/skale/src/IMLDSAVerifier.sol', ...readdirSync(new URL(artifactPath, root))
     .filter(name => name.endsWith('.sol')).map(name => artifactPath + name)];
   const input = {
     language: 'Solidity', sources: Object.fromEntries(entries.map(path => [path, { content: read(path) }]).concat([[
@@ -118,6 +118,7 @@ async function opcodeCensus(t, provider, receipt, profile) {
   const arithmetic = Object.fromEntries([...groups.divmod,...groups.modwide].map(op => [op,count[op] ?? 0]));
   t.diagnostic('opcode-census ' + JSON.stringify({
     profile, steps: trace.structLogs.length, gasUsed: Number(receipt.gasUsed), byGroup, arithmetic,
+    bitwiseOps: Object.fromEntries(groups.bitwise.map(op => [op,count[op] ?? 0])),
     illustrativeSavings: byGroup.divmod + 2 * byGroup.modwide
   }));
 }
@@ -338,7 +339,7 @@ test('one EVM service runs unchanged with either pinned PQ verifier profile', {t
   }
 });
 
-test('registered ML-DSA-87 is fail-closed and keeps verification in Solidity', {timeout: 120000}, async (t) => {
+test('registered ML-DSA-87 is fail-closed and keeps verification in Solidity', {timeout: process.env.PQ_OPCODE_87 === '1' ? 240000 : 120000}, async (t) => {
   const contracts = compile();
   const provider = await localEvm(t);
   const deployer = await provider.getSigner(0);
@@ -388,10 +389,19 @@ test('registered ML-DSA-87 is fail-closed and keeps verification in Solidity', {
   await assert.rejects(registered.execute.staticCall(0, deadline, altered, sig, cap),
     e => e.revert?.name === 'InvalidSignature');
   const rawReceipt = await (await raw.connect(other).execute(0, deadline, action, await signFor(raw), cap)).wait();
+  if (process.env.PQ_OPCODE_87 === '1') {
+    // Clone the prepared local state so step tracing does not record the 3 expensive registrations.
+    const traced = await localEvm(t, true);
+    const dump = await provider.send('anvil_dumpState', []);
+    assert.equal(await traced.send('anvil_loadState', [dump]), true);
+    const tracedService = registered.connect(await traced.getSigner(1));
+    const ran = await (await tracedService.execute(0, deadline, action, sig, cap)).wait();
+    assert.equal(ran.status, 1);
+    await opcodeCensus(t, traced, ran, 'registered-ml-dsa-87');
+  }
   const optReceipt = await (await registered.connect(other).execute(0, deadline, action, sig, cap)).wait();
   assert.equal(rawReceipt.status, 1);
   assert.equal(optReceipt.status, 1);
-  await opcodeCensus(t, provider, optReceipt, 'registered-ml-dsa-87');
   assert.equal(await raw.value(), 7n);
   assert.equal(await registered.value(), 7n);
   assert.equal(await registered.nonce(), 1n);
@@ -660,6 +670,18 @@ test('canonical packed actions retain the existing counter range and authorizati
   };
   const classicalBytes = '0x' + (word(1,7) + word(2,3)).repeat(4);
   const packedBytes = '0x' + (pack(1,7) + pack(2,3)).repeat(4);
+  const beforeDecoder = await deploy('test/fixtures/PackedCounterBefore.sol','PackedCounterBefore', ...args, salt);
+  const afterDecoder = await deploy('test/fixtures/PackedCounterAfter.sol','PackedCounterAfter', ...args, salt);
+  const estimate = (c, payload) => c.preview.estimateGas(payload);
+  const boundaryWidths = [1, 30, 31, 32];
+  const edge = '0x' + boundaryWidths.map(n => {
+    const v = (1n << BigInt(8 * (n-1))) + 1n;
+    return pack(1,v) + pack(2,v);
+  }).join('');
+  assert.equal(await beforeDecoder.preview(edge), await afterDecoder.preview(edge));
+  assert.equal(await beforeDecoder.preview(packedBytes), await afterDecoder.preview(packedBytes));
+  t.diagnostic('Packed decoder preview transaction estimate (old/new, same bytes): ' +
+    [await estimate(beforeDecoder,packedBytes),await estimate(afterDecoder,packedBytes)].join('/'));
   const signFor = async (service, nonce, action) =>
     sign(null, getBytes(await service.signingMessage(nonce,expiry,action)), signer.privateKey);
   for (const rejected of ['0x','0x0100ff','0x01020007','0x0102ff','0x030107','0x01010700']) {

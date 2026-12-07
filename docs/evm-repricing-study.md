@@ -3,6 +3,8 @@
 Status: local research note, not a submitted EIP. No change to the adapter's
 default settings, no Ethereum client patch, and no live deployment.
 
+See the [follow-up Boolean opcode EIP draft](eip-bitwise-repricing.md) for per-opcode counts, including a successful registered ML-DSA-87 trace.
+
 ## Motivation
 
 **Post-quantum cryptography should run as ordinary EVM bytecode without

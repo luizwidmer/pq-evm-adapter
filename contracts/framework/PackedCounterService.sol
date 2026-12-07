@@ -20,14 +20,22 @@ contract PackedCounterService is PQFramework {
         uint256 count;
         for (uint256 i; i < action.length; ++count) {
             if (action.length - i < 3) revert InvalidInstruction();
-            uint256 op = uint8(action[i]);
-            uint256 size = uint8(action[i + 1]);
+            uint256 header;
+            assembly ("memory-safe") {
+                header := calldataload(add(action.offset, i))
+            }
+            uint256 op = header >> 248;
+            uint256 size = (header >> 240) & 0xff;
             i += 2;
-            if (size == 0 || size > 32 || action.length - i < size || action[i] == 0)
+            if (size == 0 || size > 32 || action.length - i < size || ((header >> 232) & 0xff) == 0)
                 revert InvalidInstruction();
             uint256 operand;
             assembly ("memory-safe") {
-                operand := shr(mul(sub(32, size), 8), calldataload(add(action.offset, i)))
+                // The first word covers up to 30 operand bytes after the header.
+                operand := shr(mul(sub(32, size), 8), shl(16, header))
+                if gt(size, 30) {
+                    operand := shr(mul(sub(32, size), 8), calldataload(add(action.offset, i)))
+                }
             }
             if (op == 1 && operand <= type(uint256).max - result) result += operand;
             else if (op == 2 && operand <= result) result -= operand;
