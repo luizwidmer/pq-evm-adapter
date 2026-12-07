@@ -10,6 +10,7 @@ import { gunzipSync } from 'node:zlib';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { AbiCoder, Contract, ContractFactory, Interface, JsonRpcProvider, getBytes, hexlify, keccak256 } from 'ethers';
 import solc from 'solc';
+import { anvilBin } from '../scripts/anvil-bin.mjs';
 import { specializeMLDSA, stages } from '../research/mldsa-hotspots.mjs';
 
 const root = new URL('../', import.meta.url);
@@ -53,7 +54,8 @@ function keyBlobFor(publicKey) {
   const raw = publicKey.export({ format: 'raw-public' });
   assert.equal(raw.length, 1312);
   const tool = new URL('vendor/fireblocks/prepare/prepare.py', root);
-  const result = spawnSync('python', [fileURLToPath(tool)], {
+  const python = process.env.PYTHON_BIN || (process.platform === 'win32' ? 'python' : 'python3');
+  const result = spawnSync(python, [fileURLToPath(tool)], {
     encoding: 'utf8', input: raw.toString('hex') + '\n', windowsHide: true
   });
   assert.equal(result.status, 0, result.stderr || result.error?.message);
@@ -83,8 +85,7 @@ async function freePort() {
 
 async function localEvm(t, wantsSteps = false) {
   const port = await freePort();
-  const exe = new URL('node_modules/@foundry-rs/anvil-win32-amd64/bin/anvil.exe', root);
-  const proc = spawn(fileURLToPath(exe), [
+  const proc = spawn(anvilBin(), [
     '--host', '127.0.0.1', '--port', String(port), '--chain-id', String(localChain),
     '--hardfork', 'osaka', '--silent', ...((wantsSteps && process.env.PQ_OPCODE_CENSUS === '1') ? ['--steps-tracing'] : [])
   ], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
@@ -92,7 +93,10 @@ async function localEvm(t, wantsSteps = false) {
   let stderr = '';
   proc.on('error', e => { failure = e; });
   proc.stderr.on('data', buf => { stderr += buf; });
-  const provider = new JsonRpcProvider('http://127.0.0.1:' + port, localChain, { staticNetwork: true });
+  // Local automining and snapshots do not need public-RPC polling or cached block heights.
+  const provider = new JsonRpcProvider('http://127.0.0.1:' + port, localChain, {
+    staticNetwork: true, pollingInterval: 100, cacheTimeout: -1
+  });
   t.after(() => { provider.destroy(); if (proc.exitCode === null) proc.kill(); });
   let chain;
   let connectionError;

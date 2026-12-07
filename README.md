@@ -8,21 +8,26 @@ SLH-DSA profiles. No new opcodes, precompiles or verifier fallback.
 experiments and two-engine gas-repricing tests are reported separately below.
 Research only: no independent audit, mainnet deployment or production funds.
 
-[Run the suite](#run-on-windows) · [Adapter tests](#adapter-tests) ·
+[Run the suite](#run-locally) · [Adapter tests](#adapter-tests) ·
 [Signature gas](#signature-gas) · [Application demos](#application-demos) ·
 [Packing and proofs](#packing-and-proofs) · [EIP experiment](#eip-experiment)
 
-## Run on Windows
+## Run locally
 
-Windows x64, Node 26 and Python 3 (for the expanded ML-DSA-44 fixture):
+Install Node 26 and Python 3 (for the expanded ML-DSA-44 fixture).
+The lockfile provides Anvil 1.7.1 on Windows x64, Linux x64 and Apple Silicon.
 
-```powershell
+```sh
 npm ci --ignore-scripts
 npm test
 npm run demo
 npm run demo:escrow
 npm run demo:vault
 ```
+
+On other hosts, or if you install with `--omit=optional`, put Anvil 1.7.1
+on PATH or set `ANVIL_BIN` to its executable. Set `PYTHON_BIN` to override
+`python` on Windows or `python3` on macOS and Linux.
 
 The suite boots disposable Anvil 1.7.1 Osaka nodes on loopback (chain ID 31337)
 and uses temporary keys and test ETH. The demos default to raw ML-DSA-87; append

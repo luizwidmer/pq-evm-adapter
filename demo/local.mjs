@@ -4,7 +4,7 @@ import { generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { fileURLToPath } from 'node:url';
+import { anvilBin } from '../scripts/anvil-bin.mjs';
 import { AbiCoder, ContractFactory, JsonRpcProvider, ZeroHash, getBytes, hexlify, keccak256 } from 'ethers';
 import solc from 'solc';
 import { KEM_SUITE, open, seal } from './envelope.mjs';
@@ -93,10 +93,7 @@ async function activeRecord(provider, directory) {
 
 const contracts = compile();
 const port = await unusedPort();
-const bundled = new URL('node_modules/@foundry-rs/anvil-win32-amd64/bin/anvil.exe', root);
-const executable = process.env.ANVIL_BIN ??
-  (process.platform === 'win32' && process.arch === 'x64' ? fileURLToPath(bundled) : 'anvil');
-const node = spawn(executable, [
+const node = spawn(anvilBin(), [
   '--host', '127.0.0.1', '--port', String(port), '--chain-id', String(chainId),
   '--hardfork', 'osaka', '--silent'
 ], { windowsHide: true, stdio: ['ignore', 'ignore', 'inherit'] });

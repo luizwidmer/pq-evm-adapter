@@ -3,16 +3,14 @@ import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { fileURLToPath } from 'node:url';
+import { anvilBin } from '../../scripts/anvil-bin.mjs';
 
 const cases = JSON.parse(readFileSync(process.argv[2], 'utf8'));
-const exe = process.env.ANVIL_BIN ?? fileURLToPath(new URL(
-  '../../node_modules/@foundry-rs/anvil-win32-amd64/bin/anvil.exe', import.meta.url));
 const sock = createServer();
 await new Promise((resolve,reject) => sock.once('error',reject).listen(0,'127.0.0.1',resolve));
 const port = sock.address().port;
 await new Promise((resolve,reject) => sock.close(err => err ? reject(err) : resolve()));
-const child = spawn(exe, ['--host','127.0.0.1','--port',String(port),'--hardfork','osaka',
+const child = spawn(anvilBin(), ['--host','127.0.0.1','--port',String(port),'--hardfork','osaka',
   '--chain-id','31337','--silent'], {windowsHide:true, stdio:['ignore','ignore','pipe']});
 let failed;
 let stderr = '';

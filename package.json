@@ -1,1 +1,25 @@
-{"name":"pq-evm-adapter","version":"0.1.0","private":true,"license":"MIT","type":"module","engines":{"node":">=26"},"scripts":{"demo:vault":"node --no-wasm-tier-up demo/local.mjs vault","demo:escrow":"node --no-wasm-tier-up demo/local.mjs escrow","demo":"node --no-wasm-tier-up demo/local.mjs","test":"node --no-wasm-tier-up --test test/*.test.mjs"},"devDependencies":{"@foundry-rs/anvil-win32-amd64":"1.7.1","ethers":"6.15.0","solc":"0.8.30"}}
+{
+  "name": "pq-evm-adapter",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "demo:vault": "node --no-wasm-tier-up demo/local.mjs vault",
+    "demo:escrow": "node --no-wasm-tier-up demo/local.mjs escrow",
+    "demo": "node --no-wasm-tier-up demo/local.mjs",
+    "test": "node --no-wasm-tier-up --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "ethers": "6.15.0",
+    "solc": "0.8.30"
+  },
+  "optionalDependencies": {
+    "@foundry-rs/anvil-darwin-arm64": "1.7.1",
+    "@foundry-rs/anvil-linux-amd64": "1.7.1",
+    "@foundry-rs/anvil-win32-amd64": "1.7.1"
+  }
+}
