@@ -87,8 +87,12 @@ fn prove_private_counter_transition() {
     public[offset..offset + claim.len()].copy_from_slice(&claim);
     assert_eq!(w.public(), public.as_slice());
 
+    let log_inv_rate = std::env::var("PQ_BINIUS_LOG_INV_RATE")
+        .map(|s| s.parse::<usize>().expect("expected integer FRI log inverse rate"))
+        .unwrap_or(2);
+    assert!((1..=6).contains(&log_inv_rate), "supported FRI log inverse rates: 1–6");
     let start = Instant::now();
-    let vk = ZKVerifier::<StdHashSuite>::setup(circuit.constraint_system().clone(), 2).unwrap();
+    let vk = ZKVerifier::<StdHashSuite>::setup(circuit.constraint_system().clone(), log_inv_rate).unwrap();
     let prover = ZKProver::<OptimalPackedB128, StdHashSuite>::setup(vk.clone()).unwrap();
     let setup_ms = start.elapsed().as_millis();
     let start = Instant::now();
@@ -112,5 +116,5 @@ fn prove_private_counter_transition() {
     let mid = bad_proof.len() / 2;
     bad_proof[mid] ^= 1;
     assert!(!check(&public, bad_proof));
-    println!("private-counter: proof_bytes={} nonzero_bytes={} setup_ms={setup_ms} prover_ms={prover_ms} native_verify_ms={verify_ms}", proof.len(), proof.iter().filter(|&&b| b != 0).count());
+    println!("private-counter: log_inv_rate={log_inv_rate} proof_bytes={} nonzero_bytes={} setup_ms={setup_ms} prover_ms={prover_ms} native_verify_ms={verify_ms}", proof.len(), proof.iter().filter(|&&b| b != 0).count());
 }
