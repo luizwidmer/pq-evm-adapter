@@ -6,6 +6,8 @@ type: Standards Track candidate
 category: Core
 ---
 
+**Review packet:** [two-engine replay, compatibility checks and timing evidence](eip-bitwise-validation.md). Both engines ran exactly the same signed candidate calls. This closes the local functional gate, not the network activation gate.
+
 ## Abstract
 
 Consider reducing the static gas price of `AND` (0x16), `OR` (0x17),
@@ -89,7 +91,7 @@ Anvil; the traced and ordinary receipts both used 5,495,999 gas. Same fixed-path
 model with the previously rejected modular-arithmetic price candidates would
 save 54,652 gas in that registered path, so the Boolean candidate has more
 leverage in both measured ML-DSA implementations. It is still modest,
-particularly for category 5. Raw ML-DSA-87 was not traced here.
+particularly for category 5. Raw ML-DSA-87 was not included in this earlier opcode census. In the later exact signed replay it saved 638,276 gas (5.06%) identically in Geth and REVM; see the review packet for the measured results and controls.
 
 ```powershell
 $env:PQ_OPCODE_CENSUS='1'
@@ -107,7 +109,7 @@ verifier and application versions.
 
 ## Requirements before submission
 
-- Application evidence: run old and candidate tables on the same fixtures
+- Application evidence: expand the existing two-engine replays to additional circuits and workloads. Continue to run old and candidate tables on the same fixtures
   for raw and registered ML-DSA-87, expanded ML-DSA-44, SLH-DSA and at
   least one independent software cryptography implementation. Report
   receipts, call completion and state equality; trace counts alone are

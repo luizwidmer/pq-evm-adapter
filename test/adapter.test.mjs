@@ -4,7 +4,9 @@ import { createPublicKey, decapsulate, encapsulate, generateKeyPairSync, randomB
 import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { gunzipSync } from 'node:zlib';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { AbiCoder, ContractFactory, JsonRpcProvider, getBytes, hexlify, keccak256 } from 'ethers';
 import solc from 'solc';
@@ -93,6 +95,32 @@ async function localEvm(t, wantsSteps = false) {
   return provider;
 }
 
+
+
+// Exports only public synthetic state from the disposable 31337 test chain.
+async function replayPrestate(provider) {
+  if (!process.env.PQ_EIP_REPLAY_DIR) return null;
+  assert.equal(await provider.send('eth_chainId', []), '0x7a69');
+  const compressed = getBytes(await provider.send('anvil_dumpState', []));
+  const state = JSON.parse(gunzipSync(compressed).toString('utf8'));
+  assert(state.accounts, 'Anvil export must contain account state');
+  return state.accounts;
+}
+
+async function writeReplay(provider, name, accounts, receipt) {
+  if (accounts === null) return;
+  const tx = await provider.getTransaction(receipt.hash);
+  const block = await provider.getBlock(receipt.blockNumber);
+  const hex = n => '0x' + BigInt(n).toString(16);
+  const alloc = Object.fromEntries(Object.entries(accounts).map(([address,a]) => [
+    address,
+    {balance:hex(a.balance),nonce:hex(a.nonce ?? 0),code:a.code ?? '0x',storage:a.storage ?? {}}
+  ]));
+  writeFileSync(join(process.env.PQ_EIP_REPLAY_DIR, name + '.json'), JSON.stringify({
+    alloc, from:tx.from, to:tx.to, data:tx.data,
+    timestamp:block.timestamp, gasLimit:Number(tx.gasLimit), anvilGas:Number(receipt.gasUsed)
+  },null,2));
+}
 
 // Optional local opcode census. Count instructions; do not sum nested CALL gas costs.
 async function opcodeCensus(t, provider, receipt, profile) {
@@ -388,7 +416,9 @@ test('registered ML-DSA-87 is fail-closed and keeps verification in Solidity', {
   const altered = AbiCoder.defaultAbiCoder().encode(['uint256','uint256'], [1,8]);
   await assert.rejects(registered.execute.staticCall(0, deadline, altered, sig, cap),
     e => e.revert?.name === 'InvalidSignature');
+  const rawPrestate = await replayPrestate(provider);
   const rawReceipt = await (await raw.connect(other).execute(0, deadline, action, await signFor(raw), cap)).wait();
+  await writeReplay(provider, 'raw-ml-dsa-87', rawPrestate, rawReceipt);
   if (process.env.PQ_OPCODE_87 === '1') {
     // Clone the prepared local state so step tracing does not record the 3 expensive registrations.
     const traced = await localEvm(t, true);
@@ -399,9 +429,11 @@ test('registered ML-DSA-87 is fail-closed and keeps verification in Solidity', {
     assert.equal(ran.status, 1);
     await opcodeCensus(t, traced, ran, 'registered-ml-dsa-87');
   }
+  const registeredPrestate = await replayPrestate(provider);
   const optReceipt = await (await registered.connect(other).execute(0, deadline, action, sig, cap)).wait();
   assert.equal(rawReceipt.status, 1);
   assert.equal(optReceipt.status, 1);
+  await writeReplay(provider, 'registered-ml-dsa-87', registeredPrestate, optReceipt);
   assert.equal(await raw.value(), 7n);
   assert.equal(await registered.value(), 7n);
   assert.equal(await registered.nonce(), 1n);
@@ -485,12 +517,14 @@ test('hash-based SLH-DSA and ML-DSA-44 authorize the same workload', {timeout: 1
         assert.equal(await service.nonce(), 0n);
         assert.equal(await service.value(), 0n);
       }
+      const replay = nonce === 0 ? await replayPrestate(provider) : null;
       const tx = await service.execute(nonce, deadline, action, sig, gas);
       const receipt = await tx.wait();
       assert.equal(receipt.status, 1);
       await assert.rejects(service.execute.staticCall(nonce, deadline, action, sig, gas),
         e => e.revert?.name === 'InvalidNonce');
       if (nonce === 0) await opcodeCensus(t, provider, receipt, algorithm);
+      await writeReplay(provider, algorithm, replay, receipt);
       return [receipt.gasUsed, getBytes(tx.data).length];
     };
     const add = await execute(0, single);

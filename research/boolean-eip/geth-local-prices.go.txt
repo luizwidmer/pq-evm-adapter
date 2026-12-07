@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: UNLICENSED
+package vm
+
+// Local-only experiment IDs, not assigned EIP numbers. The production jump table
+// is copied by the public ExtraEips hook before this callback runs.
+func init() {
+	activators[9900017] = func(table *JumpTable) {
+		for _, op := range []OpCode{AND, OR, XOR, NOT} {
+			if table[op].constantGas != 3 {
+				panic("unexpected baseline Boolean gas")
+			}
+			table[op].constantGas = 2
+		}
+	}
+}

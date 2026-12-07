@@ -1,0 +1,257 @@
+// SPDX-License-Identifier: UNLICENSED
+package runtime_test
+
+import (
+	"bytes"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"math/big"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/core/state"
+	"github.com/ethereum/go-ethereum/core/tracing"
+	"github.com/ethereum/go-ethereum/core/types"
+	"github.com/ethereum/go-ethereum/core/vm"
+	"github.com/ethereum/go-ethereum/core/vm/runtime"
+	"github.com/ethereum/go-ethereum/params"
+	"github.com/holiman/uint256"
+)
+
+type pqFixture struct {
+	Name     string
+	Code     string
+	Expected string
+	Target   uint64
+}
+
+func hexPQ(s string) []byte {
+	b, err := hex.DecodeString(strings.TrimPrefix(s, "0x"))
+	if err != nil {
+		panic(err)
+	}
+	return b
+}
+
+func pqFixtures(t testing.TB) []pqFixture {
+	t.Helper()
+	raw, err := os.ReadFile(os.Getenv("PQ_BOOLEAN_FIXTURES"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []pqFixture
+	if err := json.Unmarshal(raw, &cases); err != nil {
+		t.Fatal(err)
+	}
+	if len(cases) != 14 {
+		t.Fatalf("unexpected fixture count: %d", len(cases))
+	}
+	return cases
+}
+
+func pqConfig(limit uint64, candidate bool) *runtime.Config {
+	chain := *params.AllDevChainProtocolChanges
+	chain.AmsterdamTime = nil
+	chain.BogotaTime = nil
+	cfg := &runtime.Config{ChainConfig: &chain, GasLimit: limit}
+	if candidate {
+		cfg.EVMConfig.ExtraEips = []int{9900017}
+	}
+	return cfg
+}
+
+func pqUse(code []byte, limit uint64, candidate bool) ([]byte, uint64, error) {
+	cfg := pqConfig(limit, candidate)
+	var gas uint64
+	cfg.EVMConfig.Tracer = &tracing.Hooks{
+		OnTxEnd: func(r *types.Receipt, _ error) {
+			if r != nil {
+				gas = r.GasUsed
+			}
+		},
+	}
+	out, _, err := runtime.Execute(code, nil, cfg)
+	return out, gas, err
+}
+
+func TestPQBooleanSchedule(t *testing.T) {
+	if !vm.ValidEip(9900017) {
+		t.Fatal("local research gas table missing")
+	}
+	for _, c := range pqFixtures(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			code, want := hexPQ(c.Code), hexPQ(c.Expected)
+			out0, old, err := pqUse(code, 2_000_000, false)
+			if err != nil || !bytes.Equal(out0, want) {
+				t.Fatalf("stock output %x %v", out0, err)
+			}
+			out1, next, err := pqUse(code, 2_000_000, true)
+			if err != nil || !bytes.Equal(out1, want) {
+				t.Fatalf("candidate output %x %v", out1, err)
+			}
+			if old < next || old-next != c.Target {
+				t.Fatalf("gas stock=%d candidate=%d expect delta=%d", old, next, c.Target)
+			}
+			if c.Target > 0 {
+				if _, _, e := pqUse(code, next, false); !errors.Is(e, vm.ErrOutOfGas) {
+					t.Fatalf("old at new floor: %v", e)
+				}
+				if o, _, e := pqUse(code, next, true); e != nil || !bytes.Equal(o, want) {
+					t.Fatalf("new at exact floor: %x %v", o, e)
+				}
+				if _, _, e := pqUse(code, next-1, true); !errors.Is(e, vm.ErrOutOfGas) {
+					t.Fatalf("new below exact floor: %v", e)
+				}
+			}
+			t.Logf("stock=%d candidate=%d delta=%d", old, next, old-next)
+		})
+	}
+	// Gas-observable behavior changes even though the XOR result itself does not.
+	probe := hexPQ("6001600218505a5f5260205ff3")
+	a, _, e := pqUse(probe, 100_000, false)
+	if e != nil {
+		t.Fatal(e)
+	}
+	b, _, e := pqUse(probe, 100_000, true)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if diff := new(big.Int).Sub(new(big.Int).SetBytes(b), new(big.Int).SetBytes(a)); diff.Int64() != 1 {
+		t.Fatalf("GAS observation difference: %s", diff)
+	}
+	// Maximum-gas staticcall after 128 repriced operations. The gas forwarding
+	// rule stays EIP-150: 128 additional parent gas yields 126 at the callee.
+	forwarded := func(candidate bool) *big.Int {
+		cfg := pqConfig(100_000, candidate)
+		s, e := state.New(types.EmptyRootHash, state.NewDatabaseForTesting())
+		if e != nil {
+			t.Fatal(e)
+		}
+		addr := common.HexToAddress("0xab")
+		s.CreateAccount(addr)
+		s.SetCode(addr, hexPQ("5a5f5260205ff3"), tracing.CodeChangeUnspecified)
+		cfg.State = s
+		out, _, e := runtime.Execute(hexPQ(strings.Repeat("600160021850", 128)+"60205f5f5f60ab5afa5060205ff3"), nil, cfg)
+		if e != nil || len(out) != 32 {
+			t.Fatalf("nested gas probe: %x %v", out, e)
+		}
+		return new(big.Int).SetBytes(out)
+	}
+	if a, b := forwarded(false), forwarded(true); a.Sign() == 0 || b.Sign() == 0 || new(big.Int).Sub(b, a).Int64() != 126 {
+		t.Fatalf("unexpected forwarding observations: old=%s new=%s", a, b)
+	}
+}
+
+func BenchmarkPQBooleanStock(b *testing.B) {
+	for _, c := range pqFixtures(b) {
+		b.Run(c.Name, func(b *testing.B) {
+			code, want := hexPQ(c.Code), hexPQ(c.Expected)
+			for b.Loop() {
+				// No tracer, no ExtraEips: use the stock generated interpreter.
+				out, _, err := runtime.Execute(code, nil, pqConfig(2_000_000, false))
+				if err != nil || !bytes.Equal(out, want) {
+					b.Fatalf("output %x %v", out, err)
+				}
+			}
+		})
+	}
+}
+
+type pqReplay struct {
+	Alloc     types.GenesisAlloc
+	From      common.Address
+	To        common.Address
+	Data      string
+	Timestamp uint64
+	GasLimit  uint64
+	AnvilGas  uint64
+}
+
+func TestPQBooleanAdapterReplay(t *testing.T) {
+	dir := os.Getenv("PQ_EIP_REPLAY_DIR")
+	if dir == "" {
+		t.Skip("no synthetic adapter replay directory")
+	}
+	for _, name := range []string{"ml-dsa-44", "raw-ml-dsa-87", "registered-ml-dsa-87", "slh-dsa-sha2-128s"} {
+		t.Run(name, func(t *testing.T) {
+			src, e := os.ReadFile(filepath.Join(dir, name+".json"))
+			if e != nil {
+				t.Fatal(e)
+			}
+			var f pqReplay
+			if e := json.Unmarshal(src, &f); e != nil {
+				t.Fatal(e)
+			}
+			data := hexPQ(f.Data)
+			var tokens uint64
+			for _, b := range data {
+				if b == 0 {
+					tokens++
+				} else {
+					tokens += 4
+				}
+			}
+			intrinsic, floor := uint64(21_000)+4*tokens, uint64(21_000)+10*tokens
+			replay := func(candidate bool) (uint64, []*types.Log) {
+				cfg := pqConfig(f.GasLimit-intrinsic, candidate)
+				cfg.ChainConfig.ChainID = big.NewInt(31337)
+				cfg.Time, cfg.Origin = f.Timestamp, f.From
+				db := state.NewDatabaseForTesting()
+				s, e := state.New(types.EmptyRootHash, db)
+				if e != nil {
+					t.Fatal(e)
+				}
+				for addr, a := range f.Alloc {
+					s.CreateAccount(addr)
+					s.SetBalance(addr, uint256.MustFromBig(a.Balance), tracing.BalanceChangeUnspecified)
+					s.SetNonce(addr, a.Nonce, tracing.NonceChangeUnspecified)
+					s.SetCode(addr, a.Code, tracing.CodeChangeUnspecified)
+					for k, v := range a.Storage {
+						s.SetState(addr, k, v)
+					}
+				}
+				rules := cfg.ChainConfig.Rules(big.NewInt(0), true, cfg.Time)
+				root, e := s.Commit(rules, 0)
+				if e != nil {
+					t.Fatal(e)
+				}
+				cfg.State, e = state.New(root, db)
+				if e != nil {
+					t.Fatal(e)
+				}
+				if n := cfg.State.GetState(f.To, common.Hash{}); n != (common.Hash{}) {
+					t.Fatal("unexpected fixture nonce")
+				}
+				out, left, e := runtime.Call(f.To, data, cfg)
+				if e != nil || len(out) != 0 {
+					t.Fatalf("signed adapter call candidate=%t output=%x error=%v", candidate, out, e)
+				}
+				if n := cfg.State.GetState(f.To, common.Hash{}); n != common.HexToHash("0x01") {
+					t.Fatalf("nonce %s", n)
+				}
+				if v := cfg.State.GetState(f.To, common.HexToHash("0x01")); v != common.HexToHash("0x07") {
+					t.Fatalf("counter %s", v)
+				}
+				// These fixture calls only write previously zero slots and do not refund gas.
+				return max(floor, f.GasLimit-left), cfg.State.Logs()
+			}
+			old, logs0 := replay(false)
+			after, logs1 := replay(true)
+			if old != f.AnvilGas {
+				t.Fatalf("gas mismatch, Geth %d vs Anvil %d", old, f.AnvilGas)
+			}
+			if !reflect.DeepEqual(logs0, logs1) || len(logs0) != 1 {
+				t.Fatal("event mismatch")
+			}
+			if old <= after {
+				t.Fatalf("expected savings from Boolean instructions: %d -> %d", old, after)
+			}
+			t.Logf("replay: anvil=%d stock_geth=%d candidate_geth=%d delta=%d", f.AnvilGas, old, after, old-after)
+		})
+	}
+}
