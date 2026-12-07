@@ -4,7 +4,7 @@ Post-quantum signature verification in Solidity on the **stock Osaka EVM**.
 The same authorization kernel runs with pinned ML-DSA-44, -65, -87 or
 SLH-DSA profiles. No new opcodes, precompiles or verifier fallback.
 
-**Latest adapter suite: 13 passed, 0 failed.** The app demos, native proof
+**Latest adapter suite: 14 passed, 0 failed.** The app demos, native proof
 experiments and two-engine gas-repricing tests are reported separately below.
 Research only: no independent audit, mainnet deployment or production funds.
 
@@ -31,7 +31,7 @@ The native Binius64 and Geth/REVM research runners have separate setup below.
 
 ## Adapter tests
 
-The Node runner counts **11 top-level cases plus 2 nested checks**. All passed.
+The Node runner counts **12 top-level cases plus 2 nested checks**. All passed.
 
 | Coverage | What passed |
 |---|---|
@@ -42,6 +42,7 @@ The Node runner counts **11 top-level cases plus 2 nested checks**. All passed.
 | Hash-based signature (1) | SLH-DSA-SHA2-128s passed two NIST ACVP cases and the shared counter workload; invalid inputs rejected. |
 | ML-KEM-1024 directory (1) | Signed publish, rotate and revoke; wrong public key commitment rejected; independent parties derived the same secret off-chain. |
 | Public Merkle transition (1) | Exact one-leaf increment accepted; wrong roots, invalid witness, bad signature and stale state rejected. |
+| Hash-only ML-DSA-87 key (1) | Same single and batch outcomes as the stored raw key; wrong and short keys, cross-mode signatures, changed actions and replay rejected. |
 | Packed counter (1) | Same results and signing semantics as ABI words; malformed and noncanonical encodings rejected. |
 | Off-chain envelope (3) | Empty, binary and max-size round trips, fresh encapsulation, recipient and record binding; damaged fields and invalid message sizes rejected. |
 
@@ -99,6 +100,13 @@ multiply and public-key subtraction. It cut the matched first ADD further,
 from **4.51M to 4.24M gas** (another **267,065 gas**, **22.8%** below stock).
 An eight-action batch cost **4.44M gas total**, about **554,500 per action**
 with one signature. The fused verifier is still opt-in.
+
+The [hash-only ML-DSA-87 key option](docs/mldsa-key-witness.md) uses the same
+raw verifier without deploying the public-key blob. A fresh key saved
+**626,610 gas up front** (excluding shared verifier deployment); a first ADD
+cost **34,958 gas more**. The modeled crossover from measured single and batch
+receipts is **15–18 verification transactions** with a fresh blob. Reusing a
+blob is cheaper after the first call in these samples. Existing modes are unchanged.
 
 ## Application demos
 

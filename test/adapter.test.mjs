@@ -22,6 +22,7 @@ function compile(variant, target) {
   if (!variant && compiled) return compiled;
   const entries = ['contracts/PQAdapter.sol', 'contracts/PQAdapter87.sol',
     'contracts/framework/PackedCounterService.sol', 'contracts/framework/PQFramework.sol', 'contracts/framework/KEMKeyDirectory.sol', 'contracts/framework/ProofCounterService.sol', 'contracts/framework/MLDSAProfiles.sol',
+    'contracts/framework/MLDSA87WitnessCounter.sol',
     'contracts/framework/SLHDSASHA2_128sProfile.sol', 'vendor/glaux/src/GlauxSlhVerifier.sol', 'contracts/framework/MLDSA87RegisteredProfile.sol', 'vendor/skale/src/MLDSAKeyFactory.sol',
     'test/fixtures/PackedCounterBefore.sol', 'test/fixtures/PackedCounterAfter.sol', 'vendor/skale/src/MLDSA.sol', 'vendor/skale/src/IMLDSAVerifier.sol', ...readdirSync(new URL(artifactPath, root))
     .filter(name => name.endsWith('.sol')).map(name => artifactPath + name)];
@@ -1024,3 +1025,87 @@ if (process.env.PQ_OPTIMIZATION_LOOPS === '1') {
       }
     });
 }
+
+test('optional ML-DSA-87 key witness matches the raw stored-key counter', {timeout: 180_000}, async t => {
+  const provider = await localEvm(t);
+  const deployer = await provider.getSigner(0);
+  const relayer = await provider.getSigner(1);
+  const gas = {gasLimit: 16_777_216n};
+  const baseline = compile();
+  const witnessFile = 'contracts/framework/MLDSA87WitnessCounter.sol';
+  async function deploy(file, name, ...args) {
+    const a = baseline[file][name];
+    const c = await new ContractFactory(a.abi, '0x' + a.evm.bytecode.object, deployer).deploy(...args, gas);
+    const receipt = await c.deploymentTransaction().wait();
+    assert.equal(receipt.status, 1);
+    return [c.connect(relayer), Number(receipt.gasUsed)];
+  }
+  const hashCode = async c => keccak256(await provider.getCode(c.target));
+  const [rawProfile, rawProfileGas] = await deploy('contracts/framework/MLDSAProfiles.sol', 'MLDSA87RawProfile');
+  const [witnessProfile, witnessProfileGas] = await deploy(witnessFile, 'MLDSA87WitnessProfile');
+  const {publicKey, privateKey} = generateKeyPairSync('ml-dsa-87');
+  const pk = publicKey.export({format: 'raw-public'});
+  assert.equal(pk.length, 2592);
+  const keyData = '0x00' + pk.toString('hex');
+  const keyInit = '0x610a21600e600039610a216000f3' + keyData.slice(2);
+  const blobReceipt = await (await deployer.sendTransaction({data:keyInit, gasLimit:1_000_000n})).wait();
+  assert.equal(blobReceipt.status, 1);
+  assert.equal(await provider.getCode(blobReceipt.contractAddress), keyData);
+  const salt = keccak256('0x0107');
+  const [stored, storedDeploy] = await deploy('contracts/framework/PQFramework.sol', 'CounterService',
+    rawProfile.target, await rawProfile.profileId(), await hashCode(rawProfile),
+    blobReceipt.contractAddress, keccak256(keyData), salt);
+  const [witness, witnessDeploy] = await deploy(witnessFile, 'MLDSA87WitnessCounter',
+    witnessProfile.target, await hashCode(witnessProfile), keccak256(pk), salt);
+  assert.notEqual(await stored.profileId(), await witness.profileId());
+  const one = AbiCoder.defaultAbiCoder().encode(['uint256','uint256'], [1,7]);
+  const batch = '0x' + one.slice(2).repeat(8);
+  const deadline = BigInt((await provider.getBlock('latest')).timestamp + 600);
+  const rows = [];
+  for (const [index, action] of [one, batch].entries()) {
+    const nonce = BigInt(index);
+    const rawMessage = await stored.signingMessage(nonce, deadline, action);
+    const witnessMessage = await witness.signingMessage(nonce, deadline, action);
+    assert.notEqual(rawMessage, witnessMessage);
+    const rawSig = sign(null, getBytes(rawMessage), privateKey);
+    const witnessSig = sign(null, getBytes(witnessMessage), privateKey);
+    const invalid = error => error.revert?.name === 'InvalidSignature';
+    if (!index) {
+      const wrongKey = generateKeyPairSync('ml-dsa-87').publicKey.export({format: 'raw-public'});
+      for (const [sig, key, data] of [
+        [witnessSig, wrongKey, action], [witnessSig, pk.subarray(1), action],
+        [witnessSig, pk, batch], [rawSig, pk, action], [witnessSig.subarray(1), pk, action],
+      ]) await assert.rejects(witness.execute.staticCall(nonce, deadline, data, sig, key, gas), invalid);
+      await assert.rejects(stored.execute.staticCall(nonce, deadline, action, witnessSig, gas), invalid);
+      assert.equal(await witness.nonce(), 0n);
+      assert.equal(await witness.value(), 0n);
+    }
+    const receipts = [];
+    for (const [service, args] of [
+      [stored, [nonce, deadline, action, rawSig]], [witness, [nonce, deadline, action, witnessSig, pk]],
+    ]) {
+      const tx = await service.execute(...args, gas);
+      const receipt = await tx.wait();
+      assert.equal(receipt.status, 1);
+      assert.equal(await service.nonce(), nonce + 1n);
+      assert.equal(await service.value(), index === 0 ? 7n : 63n);
+      assert.equal(receipt.logs.length, 1);
+      const data = getBytes(tx.data);
+      const tokens = data.reduce((sum,b) => sum + (b === 0 ? 1 : 4), 0);
+      receipts.push({used:Number(receipt.gasUsed), bytes:data.length, calldataGas:4*tokens,
+        log:[receipt.logs[0].data, ...receipt.logs[0].topics]});
+      await assert.rejects(service.execute.staticCall(...args, gas), e => e.revert?.name === 'InvalidNonce');
+    }
+    assert.deepEqual(receipts[0].log, receipts[1].log);
+    assert.equal(receipts[1].bytes - receipts[0].bytes, 2656);
+    rows.push({actions:index === 0 ? 1 : 8,
+      stored:receipts[0].used, witness:receipts[1].used,
+      storedBytes:receipts[0].bytes, witnessBytes:receipts[1].bytes,
+      extraDataGas:receipts[1].calldataGas - receipts[0].calldataGas});
+  }
+  t.diagnostic('key witness receipts ' + JSON.stringify({
+    profileDeploy:{stored:rawProfileGas,witness:witnessProfileGas},
+    serviceDeploy:{stored:storedDeploy,witness:witnessDeploy},
+    blobDeploy:Number(blobReceipt.gasUsed),rows
+  }));
+});
