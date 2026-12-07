@@ -6,6 +6,8 @@ See [framework and benchmarks](docs/framework.md) and [the unchanged-EVM design 
 
 A separate [key-establishment prototype](docs/key-establishment.md) uses the EVM to authenticate public ML-KEM key commitments; the actual exchange stays off-chain.
 
+Run the [end-to-end adapter demo](docs/adapter-demo.md) with `npm run demo`: publish a signed key commitment on a stock EVM, encrypt off-chain, then rotate and revoke the key.
+
 A [curve-free proof prototype](docs/proof-transitions.md) checks a public Merkle state transition independently of the signing profile.
 
 See [canonical calldata packing](docs/calldata-packing.md) and the [EVM repricing study](docs/evm-repricing-study.md) for the no-new-opcode path.

@@ -1,0 +1,175 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { generateKeyPairSync, randomBytes, sign } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import { AbiCoder, ContractFactory, JsonRpcProvider, ZeroHash, getBytes, hexlify, keccak256 } from 'ethers';
+import solc from 'solc';
+import { KEM_SUITE, open, seal } from './envelope.mjs';
+
+const chainId = 31337n;
+const root = new URL('../', import.meta.url);
+const gas = { gasLimit: 16_777_216n };
+const abi = AbiCoder.defaultAbiCoder();
+const slhFile = 'contracts/framework/SLHDSASHA2_128sProfile.sol';
+const rawFile = 'contracts/framework/MLDSAProfiles.sol';
+const verifierFile = 'vendor/glaux/src/GlauxSlhVerifier.sol';
+const dirFile = 'contracts/framework/KEMKeyDirectory.sol';
+const modes = ['ml-dsa-87', 'slh-dsa-sha2-128s'];
+const mode = process.argv[2] ?? modes[0];
+if (process.argv.length > 3 || !modes.includes(mode)) {
+  throw new Error('Usage: npm run demo -- [ml-dsa-87|slh-dsa-sha2-128s]');
+}
+
+function compile() {
+  const read = file => readFileSync(new URL(file, root), 'utf8');
+  const sources = Object.fromEntries([dirFile, slhFile, rawFile, verifierFile].map(
+    file => [file, { content: read(file) }]
+  ));
+  const result = JSON.parse(solc.compile(JSON.stringify({
+    language: 'Solidity', sources,
+    settings: {
+      optimizer: { enabled: true, runs: 10000 }, viaIR: true, evmVersion: 'osaka',
+      outputSelection: { '*': { '*': ['abi', 'evm.bytecode.object'] } }
+    }
+  }), {
+    import: file => {
+      try {
+        if (file.startsWith('@openzeppelin/')) file = 'vendor/openzeppelin/' + file.slice(14);
+        return { contents: read(file) };
+      } catch {
+        return { error: 'Missing source: ' + file };
+      }
+    }
+  }));
+  assert.equal((result.errors ?? []).filter(e => e.severity === 'error')
+    .map(e => e.formattedMessage).join('\n'), '');
+  return result.contracts;
+}
+
+async function unusedPort() {
+  const server = createServer();
+  await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  return port;
+}
+
+async function waitForChain(provider, node) {
+  let failure;
+  node.on('error', e => { failure = e; });
+  let lastError;
+  for (let i = 0; i < 80; i++) {
+    if (failure) throw failure;
+    if (node.exitCode !== null) throw new Error('Disposable Anvil exited during startup');
+    try {
+      const id = await provider.send('eth_chainId', []);
+      assert.equal(BigInt(id), chainId);
+      return;
+    } catch (error) {
+      lastError = error;
+      await sleep(125);
+    }
+  }
+  throw lastError;
+}
+
+async function activeRecord(provider, directory) {
+  const block = await provider.send('eth_getBlockByNumber', ['latest', false]);
+  const [version, suite, commitment, expiry] = await directory.activeKey({ blockTag: block.number });
+  if (suite !== KEM_SUITE || commitment === ZeroHash || expiry <= BigInt(block.timestamp)) {
+    throw new Error('No active supported directory key');
+  }
+  return { chainId, directory: directory.target, version, suite, commitment, expiry };
+}
+
+const contracts = compile();
+const port = await unusedPort();
+const bundled = new URL('node_modules/@foundry-rs/anvil-win32-amd64/bin/anvil.exe', root);
+const executable = process.env.ANVIL_BIN ??
+  (process.platform === 'win32' && process.arch === 'x64' ? fileURLToPath(bundled) : 'anvil');
+const node = spawn(executable, [
+  '--host', '127.0.0.1', '--port', String(port), '--chain-id', String(chainId),
+  '--hardfork', 'osaka', '--silent'
+], { windowsHide: true, stdio: ['ignore', 'ignore', 'inherit'] });
+const provider = new JsonRpcProvider('http://127.0.0.1:' + port, Number(chainId), { staticNetwork: true });
+
+try {
+  await waitForChain(provider, node);
+  const owner = await provider.getSigner(0);
+  const relayer = await provider.getSigner(1);
+  assert.notEqual(await owner.getAddress(), await relayer.getAddress());
+  async function deploy(file, name, ...args) {
+    const { abi, evm } = contracts[file][name];
+    return (await new ContractFactory(abi, '0x' + evm.bytecode.object, owner)
+      .deploy(...args, gas)).waitForDeployment();
+  }
+
+  const authority = generateKeyPairSync(mode);
+  const code = Buffer.concat([Buffer.from([0]), authority.publicKey.export({ format: 'raw-public' })]);
+  const length = code.length.toString(16).padStart(4, '0');
+  const keyReceipt = await (await owner.sendTransaction({
+    data: '0x61' + length + '600e60003961' + length + '6000f3' + code.toString('hex'), ...gas
+  })).wait();
+  assert.equal(keyReceipt.status, 1);
+  assert.equal(await provider.getCode(keyReceipt.contractAddress), hexlify(code));
+
+  let profile;
+  if (mode === 'ml-dsa-87') {
+    profile = await deploy(rawFile, 'MLDSA87RawProfile');
+  } else {
+    const engine = await deploy(verifierFile, 'GlauxSlhVerifier');
+    profile = await deploy(slhFile, 'SLHDSASHA2_128sProfile',
+      engine.target, keccak256(await provider.getCode(engine.target)));
+  }
+  const directory = (await deploy(dirFile, 'KEMKeyDirectory', profile.target,
+    await profile.profileId(), keccak256(await provider.getCode(profile.target)),
+    keyReceipt.contractAddress, keccak256(code), hexlify(randomBytes(32)))).connect(relayer);
+
+  const raw = pair => Buffer.from(pair.publicKey.export({ format: 'raw-public' }));
+  const record = (suite, commitment, expiry) =>
+    abi.encode(['bytes32', 'bytes32', 'uint64'], [suite, commitment, expiry]);
+  const first = generateKeyPairSync('ml-kem-1024');
+  const next = generateKeyPairSync('ml-kem-1024');
+  const deadline = BigInt((await provider.getBlock('latest')).timestamp) + 600n;
+  async function submit(nonce, action) {
+    const preimage = getBytes(await directory.signingMessage(nonce, deadline, action));
+    const signature = sign(null, preimage, authority.privateKey);
+    const receipt = await (await directory.execute(nonce, deadline, action, signature, gas)).wait();
+    assert.equal(receipt.status, 1);
+    return receipt;
+  }
+
+  await assert.rejects(activeRecord(provider, directory), /No active/);
+  const registered = await submit(0n, record(KEM_SUITE, keccak256(raw(first)), deadline));
+  const context = await activeRecord(provider, directory);
+  assert.equal(context.version, 1n);
+  const payload = Buffer.from('A synthetic message, encrypted entirely off-chain.');
+  assert.throws(() => seal(context, raw(next), payload), /commitment/);
+  const wire = seal(context, raw(first), payload);
+  assert.deepEqual(open(await activeRecord(provider, directory), first.privateKey, wire), payload);
+
+  const rotated = await submit(1n, record(KEM_SUITE, keccak256(raw(next)), deadline));
+  const current = await activeRecord(provider, directory);
+  assert.equal(current.version, 2n);
+  assert.throws(() => seal(current, raw(first), payload), /commitment/);
+  // Isolate context rejection from wrong-key rejection by using the original private key.
+  assert.throws(() => open(current, first.privateKey, wire), /authentication failed/);
+  assert.deepEqual(open(current, next.privateKey, seal(current, raw(next), payload)), payload);
+  const revoked = await submit(2n, record(ZeroHash, ZeroHash, 0n));
+  assert.equal((await directory.activeKey())[0], 3n);
+  await assert.rejects(activeRecord(provider, directory), /No active/);
+
+  console.log(JSON.stringify({
+    authorization: mode, chainId: Number(chainId), evm: 'unmodified Anvil Osaka',
+    versions: [1, 2, 3], payloadBytes: payload.length, offChainEnvelopeBytes: wire.length,
+    gas: { publish: Number(registered.gasUsed), rotate: Number(rotated.gasUsed), revoke: Number(revoked.gasUsed) },
+    checks: ['recipient decrypted', 'substituted key rejected', 'stale envelope rejected under current record',
+      'new recipient key decrypted', 'revoked record unavailable']
+  }, null, 2));
+} finally {
+  provider.destroy();
+  if (node.exitCode === null) node.kill();
+}
