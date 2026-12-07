@@ -9,6 +9,7 @@ import { AbiCoder, ContractFactory, JsonRpcProvider, ZeroHash, getBytes, hexlify
 import solc from 'solc';
 import { KEM_SUITE, open, seal } from './envelope.mjs';
 import { demoEscrow } from './escrow.mjs';
+import { demoVault } from './vault.mjs';
 
 const chainId = 31337n;
 const root = new URL('../', import.meta.url);
@@ -19,18 +20,18 @@ const rawFile = 'contracts/framework/MLDSAProfiles.sol';
 const verifierFile = 'vendor/glaux/src/GlauxSlhVerifier.sol';
 const dirFile = 'contracts/framework/KEMKeyDirectory.sol';
 const escrowFile = 'contracts/framework/PQEscrow.sol';
+const vaultFile = 'contracts/framework/PQDeepVault.sol';
 const modes = ['ml-dsa-87', 'slh-dsa-sha2-128s'];
 const args = process.argv.slice(2);
-const escrowFlow = args[0] === 'escrow';
-if (escrowFlow) args.shift();
+const flow = ['escrow', 'vault'].includes(args[0]) ? args.shift() : 'directory';
 const mode = args[0] ?? modes[0];
 if (args.length > 1 || !modes.includes(mode)) {
-  throw new Error('Usage: npm run demo or npm run demo:escrow -- [ml-dsa-87|slh-dsa-sha2-128s]');
+  throw new Error('Usage: npm run demo, npm run demo:escrow or npm run demo:vault -- [ml-dsa-87|slh-dsa-sha2-128s]');
 }
 
 function compile() {
   const read = file => readFileSync(new URL(file, root), 'utf8');
-  const sources = Object.fromEntries([escrowFlow ? escrowFile : dirFile, slhFile, rawFile, verifierFile].map(
+  const sources = Object.fromEntries([{ directory: dirFile, escrow: escrowFile, vault: vaultFile }[flow], slhFile, rawFile, verifierFile].map(
     file => [file, { content: read(file) }]
   ));
   const result = JSON.parse(solc.compile(JSON.stringify({
@@ -133,7 +134,12 @@ try {
     return [profile.target, await profile.profileId(), keccak256(await provider.getCode(profile.target)),
       keyReceipt.contractAddress, keccak256(code), hexlify(randomBytes(32))];
   }
-  if (escrowFlow) {
+  if (flow === 'vault') {
+    await demoVault({
+      provider, gas, mode, authority: authority.privateKey,
+      deployVault: async (from) => deploy(vaultFile, 'PQDeepVault', ...await configuration(), from)
+    });
+  } else if (flow === 'escrow') {
     await demoEscrow({
       provider, gas, mode, authority: authority.privateKey,
       deployEscrow: async (...terms) => deploy(escrowFile, 'PQEscrow', ...await configuration(), ...terms)
