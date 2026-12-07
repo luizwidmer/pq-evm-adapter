@@ -72,6 +72,11 @@ excluding shared setup. The standalone reference contracts measured
 See [method](docs/framework.md), [standalone design](docs/design.md) and
 [signature/calldata sizes](docs/primitive-comparison.md).
 
+The [adapter overhead benchmark](docs/adapter-overhead.md) compared a full
+first ADD with a direct verifier call on identical signed bytes: the gap was
+**49–50k gas** across all five profiles, including state writes and the event.
+For raw 87 that was **0.39%** of the transaction.
+
 ## Application demos
 
 All demos passed with both signature profiles. They are adapter workloads,

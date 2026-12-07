@@ -8,7 +8,7 @@ import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { AbiCoder, ContractFactory, JsonRpcProvider, getBytes, hexlify, keccak256 } from 'ethers';
+import { AbiCoder, Contract, ContractFactory, JsonRpcProvider, getBytes, hexlify, keccak256 } from 'ethers';
 import solc from 'solc';
 
 const root = new URL('../', import.meta.url);
@@ -120,6 +120,38 @@ async function writeReplay(provider, name, accounts, receipt) {
     alloc, from:tx.from, to:tx.to, data:tx.data,
     timestamp:block.timestamp, gasLimit:Number(tx.gasLimit), anvilGas:Number(receipt.gasUsed)
   },null,2));
+}
+
+// Optional stock-EVM gas comparison. Direct verification is a measurement, not an authorization path.
+async function verifierCost(t, label, service, relayer, nonce, deadline, action, signature, fullReceipt, gas) {
+  if (process.env.PQ_ADAPTER_COST !== '1') return;
+  const provider = relayer.provider;
+  const profile = new Contract(await service.verifier(), [
+    'function verify(address keyBlob, bytes message, bytes signature) view returns (bool)'
+  ], relayer);
+  const args = [await service.keyBlob(), await service.signingMessage(nonce, deadline, action), signature];
+  assert.equal(await profile.verify.staticCall(...args, gas), true);
+  const directTx = await profile.verify.send(...args, gas);
+  const directReceipt = await directTx.wait();
+  assert.equal(directReceipt.status, 1);
+  const fullTx = await provider.getTransaction(fullReceipt.hash);
+  function measure(data, receipt) {
+    const bytes = getBytes(data);
+    const tokens = bytes.reduce((n, byte) => n + (byte === 0 ? 1n : 4n), 0n);
+    const intrinsic = 21_000n + 4n * tokens;
+    const floor = 21_000n + 10n * tokens;
+    assert(receipt.gasUsed > floor, 'Measurement requires both routes to execute above calldata floor');
+    return { bytes: bytes.length, total: Number(receipt.gasUsed),
+      afterIntrinsic: Number(receipt.gasUsed - intrinsic) };
+  }
+  const direct = measure(directTx.data, directReceipt);
+  const full = measure(fullTx.data, fullReceipt);
+  assert.equal(await service.nonce(), BigInt(nonce) + 1n);
+  assert.equal(await service.value(), 7n);
+  t.diagnostic('adapter-cost ' + JSON.stringify({
+    label, full, direct, receiptDelta: full.total - direct.total,
+    executionDelta: full.afterIntrinsic - direct.afterIntrinsic
+  }));
 }
 
 // Optional local opcode census. Count instructions; do not sum nested CALL gas costs.
@@ -345,6 +377,7 @@ test('one EVM service runs unchanged with all three pinned ML-DSA parameter sets
     assert.equal(first.status, 1);
     await assert.rejects(service.execute.staticCall(0, deadline, add, a, gas),
       e => e.revert?.name === 'InvalidNonce');
+    await verifierCost(t, 'ml-dsa-' + label, service, relayer, 0, deadline, add, a, first, gas);
     const b = await signed(service, pair, 1, sub);
     const second = await (await connected.execute(1, deadline, sub, b, gas)).wait();
     assert.equal(second.status, 1);
@@ -453,6 +486,7 @@ test('registered ML-DSA-87 is fail-closed and keeps verification in Solidity', {
   assert.equal(rawReceipt.status, 1);
   assert.equal(optReceipt.status, 1);
   await writeReplay(provider, 'registered-ml-dsa-87', registeredPrestate, optReceipt);
+  await verifierCost(t, 'registered-ml-dsa-87', registered, other, 0, deadline, action, sig, optReceipt, cap);
   assert.equal(await raw.value(), 7n);
   assert.equal(await registered.value(), 7n);
   assert.equal(await registered.nonce(), 1n);
@@ -543,6 +577,9 @@ test('hash-based SLH-DSA and ML-DSA-44 authorize the same workload', {timeout: 1
       await assert.rejects(service.execute.staticCall(nonce, deadline, action, sig, gas),
         e => e.revert?.name === 'InvalidNonce');
       if (nonce === 0) await opcodeCensus(t, provider, receipt, algorithm);
+      if (nonce === 0 && profile === hashBased) {
+        await verifierCost(t, algorithm, service, relayer, nonce, deadline, action, sig, receipt, gas);
+      }
       await writeReplay(provider, algorithm, replay, receipt);
       return [receipt.gasUsed, getBytes(tx.data).length];
     };
