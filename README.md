@@ -37,3 +37,8 @@ The tests start a disposable Anvil Osaka node on loopback with chain ID 31337. T
 These are sample gas receipts for full transactions, including calldata and state updates. Key publication and deployment are separate. This is **not** a clean parameter-only comparison: the 44 reference publishes expanded key data, while the 87 path derives it on each verification. Both 87 samples fit beneath the 16,777,216 gas cap on the local chain. They do not establish a worst-case bound. The 87 tests reject tampering, the wrong key, 44 signatures and nonce replay.
 
 See [design](docs/design.md) for wire encoding, trust assumptions, and upstream pins. Do not deploy this research code with funds.
+
+## License
+
+The original project code and documentation are available under the [MIT License](LICENSE).
+Third-party material, including code in `vendor/`, retains its own licenses and notices.

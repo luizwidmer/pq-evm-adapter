@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT
 use revm::{
     bytecode::{
         opcode::{AND, NOT, OR, XOR},

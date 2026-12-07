@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: UNLICENSED
+// SPDX-License-Identifier: MIT
 use std::{array, time::Instant};
 
 use binius_circuits::keccak::fixed_length::keccak256;

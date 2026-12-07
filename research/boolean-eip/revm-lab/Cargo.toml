@@ -3,6 +3,7 @@ name = "pq-boolean-revm"
 version = "0.1.0"
 edition = "2021"
 publish = false
+license = "MIT"
 
 [dependencies]
 revm = { version = "=34.0.0", default-features = false, features = ["std"] }
