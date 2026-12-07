@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createPublicKey, decapsulate, encapsulate, generateKeyPairSync, randomBytes, sign, verify } from 'node:crypto';
+import { createHash, createPublicKey, decapsulate, encapsulate, generateKeyPairSync, randomBytes, sign, verify } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
@@ -8,8 +8,9 @@ import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { AbiCoder, Contract, ContractFactory, JsonRpcProvider, getBytes, hexlify, keccak256 } from 'ethers';
+import { AbiCoder, Contract, ContractFactory, Interface, JsonRpcProvider, getBytes, hexlify, keccak256 } from 'ethers';
 import solc from 'solc';
+import { specializeMLDSA, stages } from '../research/mldsa-hotspots.mjs';
 
 const root = new URL('../', import.meta.url);
 const read = (p) => readFileSync(new URL(p, root), 'utf8');
@@ -17,13 +18,15 @@ const artifactPath = 'vendor/fireblocks/src/';
 const localChain = 31337;
 
 let compiled;
-function compile() {
-  if (compiled) return compiled;
+function compile(variant) {
+  if (!variant && compiled) return compiled;
   const entries = ['contracts/PQAdapter.sol', 'contracts/PQAdapter87.sol',
     'contracts/framework/PackedCounterService.sol', 'contracts/framework/PQFramework.sol', 'contracts/framework/KEMKeyDirectory.sol', 'contracts/framework/ProofCounterService.sol', 'contracts/framework/MLDSAProfiles.sol',
     'contracts/framework/SLHDSASHA2_128sProfile.sol', 'vendor/glaux/src/GlauxSlhVerifier.sol', 'contracts/framework/MLDSA87RegisteredProfile.sol', 'vendor/skale/src/MLDSAKeyFactory.sol',
     'test/fixtures/PackedCounterBefore.sol', 'test/fixtures/PackedCounterAfter.sol', 'vendor/skale/src/MLDSA.sol', 'vendor/skale/src/IMLDSAVerifier.sol', ...readdirSync(new URL(artifactPath, root))
     .filter(name => name.endsWith('.sol')).map(name => artifactPath + name)];
+  const probe = 'test/fixtures/MLDSAHotspotProbe.sol';
+  if (variant) entries.push(probe);
   const input = {
     language: 'Solidity', sources: Object.fromEntries(entries.map(path => [path, { content: read(path) }]).concat([[
       "@openzeppelin/contracts/utils/introspection/IERC165.sol",
@@ -31,11 +34,17 @@ function compile() {
     ]])),
     settings: {
       optimizer: { enabled: true, runs: 10000 }, viaIR: true, evmVersion: 'osaka',
-      outputSelection: { '*': { '*': ['abi', 'evm.bytecode.object'] } }
+      outputSelection: variant ? { [probe]: { '*': ['abi', 'evm.bytecode.object'] } }
+        : { '*': { '*': ['abi', 'evm.bytecode.object'] } }
     }
   };
+  if (variant) {
+    const upstream = input.sources['vendor/skale/src/MLDSA.sol'];
+    upstream.content = specializeMLDSA(upstream.content.replaceAll('\r\n', '\n'), variant);
+  }
   const result = JSON.parse(solc.compile(JSON.stringify(input)));
   assert.equal((result.errors ?? []).filter(e => e.severity === 'error').map(e => e.formattedMessage).join('\n'), '');
+  if (variant) return result.contracts;
   return (compiled = result.contracts);
 }
 
@@ -801,3 +810,97 @@ test('canonical packed actions retain the existing counter range and authorizati
   assert.equal(await packed.nonce(),2n);
   t.diagnostic('8 actions ABI vs packed (calldata bytes / gas): ' + full.join('/') + ' vs ' + compact.join('/'));
 });
+
+if (process.env.PQ_MLDSA_HOTSPOTS === '1') {
+  test('ML-DSA-87 stages and low-level candidates agree with the pinned verifier', { timeout: 240_000 }, async (t) => {
+    const provider = await localEvm(t);
+    const deployer = await provider.getSigner(0);
+    const relayer = await provider.getSigner(1);
+    const gas = { gasLimit: 16_777_216n };
+    const baseline = compile();
+    const factoryFile = 'vendor/skale/src/MLDSAKeyFactory.sol';
+    const probeFile = 'test/fixtures/MLDSAHotspotProbe.sol';
+    const probeName = 'MLDSAHotspotProbe';
+    const deploy = async (contracts, file, name) => {
+      const a = contracts[file][name];
+      return (await new ContractFactory(a.abi, '0x' + a.evm.bytecode.object, deployer)
+        .deploy(gas)).waitForDeployment();
+    };
+    const factory = await deploy(baseline, factoryFile, 'MLDSAKeyFactory');
+    const stock = await deploy(compile('stock'), probeFile, probeName);
+    const instrumented = await deploy(compile('profile'), probeFile, probeName);
+    const candidate = await deploy(compile('fused-iota'), probeFile, probeName);
+    const packed = await deploy(compile('packed-matrix4'), probeFile, probeName);
+    const stockSize = getBytes(await provider.getCode(stock.target)).length;
+    const candidateSize = getBytes(await provider.getCode(candidate.target)).length;
+    const packedSize = getBytes(await provider.getCode(packed.target)).length;
+    t.diagnostic('mldsa-probe-bytes ' + JSON.stringify({ stock: stockSize, fusedIota: candidateSize, packedMatrix: packedSize }));
+    for (const length of [0, 1, 63, 64, 135, 136, 137, 272, 1024]) {
+      const input = Buffer.from(Array.from({length}, (_, i) => (i * 113 + 41) & 255));
+      const expected = createHash('shake256', { outputLength: 64 }).update(input).digest('hex');
+      for (const probe of [stock, candidate, packed]) {
+        const [first, second] = await probe.shake(input);
+        assert.equal(first.slice(2) + second.slice(2), expected);
+      }
+    }
+
+    const stageInterface = new Interface(['error StageGas(uint256[8] checkpoints, bool accepted)']);
+    const receipts = [];
+    for (const length of [0, 64, 320]) {
+      const { publicKey, privateKey } = generateKeyPairSync('ml-dsa-87');
+      const pk = publicKey.export({ format:'raw-public' });
+      const hash = keccak256(pk);
+      for (const tx of [
+        () => factory.registerT(2, pk, gas),
+        () => factory.registerAPart(2, pk, 0, gas),
+        () => factory.registerAPart(2, pk, 1, gas)
+      ]) assert.equal((await (await tx()).wait()).status, 1);
+      assert.equal(await factory.isRegistered(2, hash), true);
+      const message = Buffer.from(Array.from({length}, (_, i) => i & 255));
+      const signature = sign(null, message, privateKey);
+      assert.equal(verify(null, message, publicKey, signature), true);
+      const damaged = Buffer.from(signature);
+      damaged[0] ^= 1;
+      for (const lane of ['raw','registered']) {
+        const prefix = lane === 'raw' ? [pk] : [factory.target, hash];
+        const inputs = [...prefix, message, signature];
+        for (const probe of [stock, candidate, packed]) {
+          assert.equal(await probe[lane].staticCall(...inputs, gas), true);
+          assert.equal(await probe[lane].staticCall(...prefix, message, damaged, gas), false);
+          assert.equal(await probe[lane].staticCall(...prefix, Buffer.concat([message, Buffer.from([1])]),
+            signature, gas), false);
+          assert.equal(await probe[lane].staticCall(...prefix, message, signature.subarray(1), gas), false);
+        }
+        let measured;
+        await assert.rejects(instrumented[lane].staticCall(...inputs, gas), e => {
+          const parsed = stageInterface.parseError(e.data ?? '0x');
+          if (parsed?.name !== 'StageGas') return false;
+          const [checkpoints, accepted] = parsed.args;
+          assert.equal(accepted, true);
+          measured = Object.fromEntries(stages.map((stage, i) => {
+            const delta = Number(checkpoints[i] - checkpoints[i + 1]);
+            assert(delta > 0);
+            return [stage, delta];
+          }));
+          return true;
+        });
+        const stockTx = await stock.connect(relayer)[lane].send(...inputs, gas);
+        const candidateTx = await candidate.connect(relayer)[lane].send(...inputs, gas);
+        const packedTx = await packed.connect(relayer)[lane].send(...inputs, gas);
+        assert.equal(stockTx.data, candidateTx.data);
+        assert.equal(stockTx.data, packedTx.data);
+        const a = await stockTx.wait(), b = await candidateTx.wait();
+        assert.equal(a.status, 1);
+        assert.equal(b.status, 1);
+        const p = await packedTx.wait();
+        assert.equal(p.status, 1);
+        const row = { lane, length, stages: measured, stockGas: Number(a.gasUsed), fusedIotaGas: Number(b.gasUsed),
+          saved: Number(a.gasUsed - b.gasUsed), packedMatrixGas: Number(p.gasUsed),
+          packedSaved: Number(a.gasUsed - p.gasUsed) };
+        receipts.push(row);
+        t.diagnostic('mldsa-hotspot ' + JSON.stringify(row));
+      }
+    }
+    assert.equal(receipts.length, 6);
+  });
+}

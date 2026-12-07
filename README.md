@@ -77,6 +77,12 @@ first ADD with a direct verifier call on identical signed bytes: the gap was
 **49–50k gas** across all five profiles, including state writes and the event.
 For raw 87 that was **0.39%** of the transaction.
 
+The [ML-DSA-87 hotspot experiment](docs/mldsa-hotspots.md) found matrix
+work dominant on both paths. A four-coefficient load saved **805,800 gas
+(14.8–15.2%)** on registered verifier probes with identical inputs.
+The opt-in run passed **14 tests** (13 default + 1 differential benchmark);
+production profiles and the stock EVM are unchanged.
+
 ## Application demos
 
 All demos passed with both signature profiles. They are adapter workloads,
