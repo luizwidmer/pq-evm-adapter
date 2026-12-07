@@ -8,6 +8,8 @@ git -C $checkout fetch --quiet --depth 1 https://github.com/binius-zk/binius64.g
 git -C $checkout -c advice.detachedHead=false checkout --quiet FETCH_HEAD
 if ((git -C $checkout rev-parse HEAD) -ne $pin) { throw 'Binius64 checkout did not match the pin.' }
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'binius_counter.rs') -Destination (Join-Path $checkout 'crates/prover/tests/pq_counter_zk.rs')
+$fixture = node (Join-Path $PSScriptRoot 'batch-fixture.mjs')
+[IO.File]::WriteAllText((Join-Path $checkout 'crates/prover/tests/pq_counter_batch.fixture'), ($fixture -join [char]10) + [char]10)
 $priorCargoHome = $env:CARGO_HOME
 Push-Location -LiteralPath $checkout
 try {

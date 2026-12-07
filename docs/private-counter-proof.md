@@ -78,6 +78,8 @@ transitions, counting all verification and data costs.
 To reproduce rate 3, set `$env:PQ_BINIUS_LOG_INV_RATE = '3'` before running
 `research/private-counter/run.ps1` (optionally set `$env:RAYON_NUM_THREADS = '8'`).
 
+See the [ordered batch benchmark](private-counter-batching.md) for proof-cost amortization.
+
 ## What this rules in and out
 
 - **Exact private relation:** [Binius64](https://github.com/binius-zk/binius64/tree/c924b32d5ed3ae0162373ce365374b427e9503ae)
