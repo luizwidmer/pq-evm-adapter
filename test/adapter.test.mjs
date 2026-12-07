@@ -932,7 +932,10 @@ if (process.env.PQ_OPTIMIZATION_LOOPS === '1') {
       const factory = await deploy(factoryFile, factoryName);
       const stock = await provider.send('eth_getCode', [factory.target, 'latest']);
       const fused = process.env.PQ_FUSED_MATRIX === '1';
-      const modes = fused ? ['stock', 'packed-pair4-t4', 'fused-row2', 'fused-row4', 'fused-row8']
+      const post = process.env.PQ_POST_TRANSFORM === '1';
+      const modes = post ? ['stock', 'fused-row4', 'fused-row4-post-hint', 'fused-row4-post-ntt', 'fused-row4-post-both',
+        'fused-row8', 'fused-row8-post-hint', 'fused-row8-post-ntt', 'fused-row8-post-both']
+        : fused ? ['stock', 'packed-pair4-t4', 'fused-row2', 'fused-row4', 'fused-row8']
         : ['stock', 'packed-matrix4', 'packed-matrix8', 'packed-pair4', 'packed-pair4-t4'];
       const code = { stock };
       const sizes = {};
@@ -1013,12 +1016,23 @@ if (process.env.PQ_OPTIMIZATION_LOOPS === '1') {
             assert.equal(await provider.send('evm_revert', [snapshot]), true);
           }
         }
-        const savings = Object.fromEntries(modes.slice(1).map(mode => [mode,
-          receipts.stock.map((stockGas, i) => stockGas - receipts[mode][i])]));
-        for (let i = 1; i < modes.length; ++i) {
+        const comparisons = post
+          ? modes.filter(mode => mode.includes('-post-')).map(mode => [mode, mode.split('-post-')[0]])
+          : modes.slice(1).map((mode, i) => [mode, modes[i]]);
+        const savings = Object.fromEntries(comparisons.map(([mode, prior]) => {
           for (const index of [0, 1]) {
-            assert(receipts[modes[i]][index] < receipts[modes[i-1]][index],
-              modes[i] + ' must save gas over ' + modes[i-1] + ' for both workloads');
+            assert(receipts[mode][index] < receipts[prior][index],
+              mode + ' must save gas over ' + prior + ' for both workloads');
+          }
+          return [mode, receipts[prior].map((gas, i) => gas - receipts[mode][i])];
+        }));
+        if (post) {
+          for (const width of [4, 8]) {
+            const prefix = 'fused-row' + width + '-post-';
+            for (const index of [0, 1]) {
+              assert(receipts[prefix + 'both'][index] < receipts[prefix + 'hint'][index]);
+              assert(receipts[prefix + 'both'][index] < receipts[prefix + 'ntt'][index]);
+            }
           }
         }
         t.diagnostic('optimization trial ' + JSON.stringify({trial, receipts, savings}));
@@ -1109,3 +1123,76 @@ test('optional ML-DSA-87 key witness matches the raw stored-key counter', {timeo
     blobDeploy:Number(blobReceipt.gasUsed),rows
   }));
 });
+
+if (process.env.PQ_POST_CORPUS === '1') {
+  test('published ML-DSA hint boundary corpus agrees with registered optimized factory', {timeout: 180_000}, async t => {
+    const revision = 'c0cfeee0654850a5f407628a00381e6e685227cd';
+    const specs = [
+      {dsa:65,set:1,parts:1,pk:1952,sig:3309,blob:'fa871a3c8c76b0cf871879243ad34fa2cbd79000',
+        ids:[140,141,143,144,148,149,161]},
+      {dsa:87,set:2,parts:2,pk:2592,sig:4627,blob:'a36d36421cf441440624446d2b8419646609b077',
+        ids:[153,155,157,158,161,162,174]},
+    ];
+    const corpora = await Promise.all(specs.map(async spec => {
+      const url = 'https://raw.githubusercontent.com/C2SP/wycheproof/' + revision +
+        '/testvectors_v1/mldsa_' + spec.dsa + '_verify_test.json';
+      const response = await fetch(url, {signal:AbortSignal.timeout(20_000), redirect:'error'});
+      assert.equal(response.status, 200);
+      const data = Buffer.from(await response.arrayBuffer());
+      assert.equal(createHash('sha1').update('blob ' + data.length + '\0').update(data).digest('hex'), spec.blob);
+      const fixture = JSON.parse(data.toString('utf8'));
+      assert.equal(fixture.algorithm, 'ML-DSA-' + spec.dsa);
+      const rows = fixture.testGroups.flatMap(group => group.tests.filter(c => spec.ids.includes(c.tcId))
+        .map(c => ({...c, publicKey:group.publicKey})));
+      assert.deepEqual(rows.map(c => c.tcId).sort((a,b) => a-b), spec.ids);
+      assert.equal(new Set(rows.map(c => c.publicKey)).size, 2);
+      return rows;
+    }));
+    const provider = await localEvm(t);
+    const deployer = await provider.getSigner(0);
+    const cap = {gasLimit:16_777_216n};
+    const f = 'vendor/skale/src/MLDSAKeyFactory.sol';
+    const name = 'MLDSAKeyFactory';
+    const base = compile()[f][name];
+    const opt = compile('fused-row8-post-both',f)[f][name];
+    const factory = await (await new ContractFactory(base.abi, '0x' + base.evm.bytecode.object, deployer)
+      .deploy(cap)).waitForDeployment();
+    const stockCode = await provider.getCode(factory.target);
+    const optCode = '0x' + opt.evm.deployedBytecode.object;
+    assert(getBytes(optCode).length <= 24_576);
+    for (const [i,spec] of specs.entries()) {
+      const rows = corpora[i];
+      const keys = [...new Set(rows.map(c => c.publicKey))];
+      for (const key of keys) {
+        assert.equal(key.length, 2 * spec.pk);
+        const pk = '0x' + key;
+        const ph = keccak256(pk);
+        assert.equal((await (await factory.registerT(spec.set, pk, cap)).wait()).status,1);
+        for (let p=0;p<spec.parts;p++) {
+          assert.equal((await (await factory.registerAPart(spec.set, pk, p, cap)).wait()).status,1);
+        }
+        assert.equal(await factory.isRegistered(spec.set, ph), true);
+      }
+      for (const [kind,code] of [['stock',stockCode],['combined',optCode]]) {
+        const snapshot = await provider.send('evm_snapshot',[]);
+        try {
+          if (kind === 'combined') await provider.send('anvil_setCode',[factory.target,code]);
+          assert.equal(await provider.send('eth_getCode',[factory.target,'latest']),code);
+          for (const c of rows) {
+            assert.equal(c.result,'valid');
+            assert.equal(c.sig.length,2*spec.sig);
+            const pkHash = keccak256('0x' + c.publicKey);
+            assert.equal(await factory.verify(spec.set,pkHash,'0x'+c.msg,'0x'+c.sig,cap),
+              true, kind+' '+spec.dsa+' case '+c.tcId);
+            assert.equal(await factory.verify(spec.set,pkHash,'0x'+c.msg+'a5','0x'+c.sig,cap),
+              false, kind+' '+spec.dsa+' altered case '+c.tcId);
+          }
+        } finally {
+          assert.equal(await provider.send('evm_revert',[snapshot]),true);
+        }
+      }
+      t.diagnostic('Wycheproof ML-DSA-'+spec.dsa+': '+rows.length+
+        ' positives and '+rows.length+' changed messages matched on stock and combined, two cached keys');
+    }
+  });
+}

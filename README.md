@@ -101,6 +101,13 @@ from **4.51M to 4.24M gas** (another **267,065 gas**, **22.8%** below stock).
 An eight-action batch cost **4.44M gas total**, about **554,500 per action**
 with one signature. The fused verifier is still opt-in.
 
+The opt-in [post-transform pass](docs/mldsa-post-transform.md) takes the fused
+registered ML-DSA-87 verifier from **4.24M to 4.10M gas** for a signed ADD
+and from **4.43M to 4.29M** for a signed batch of eight. The local benchmark
+replays identical signed transactions. An independent ML-DSA-65/-87 corpus
+agrees with the stock verifier on all 56 checks. The full run with both
+opt-in checks passed 16 tests; the default is unchanged.
+
 The [hash-only ML-DSA-87 key option](docs/mldsa-key-witness.md) uses the same
 raw verifier without deploying the public-key blob. A fresh key saved
 **626,610 gas up front** (excluding shared verifier deployment); a first ADD

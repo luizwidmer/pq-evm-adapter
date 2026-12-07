@@ -7,6 +7,67 @@ export function specializeMLDSA(source, mode) {
     assert.equal(source.split(from).length, 2, 'Upstream source changed: ' + from.slice(0, 80));
     source = source.replace(from, to);
   }
+  const variant = /^(fused-row[48])-(post-hint|post-ntt|post-both)$/.exec(mode);
+  if (variant) {
+    const [, base, part] = variant;
+    source = specializeMLDSA(source, base);
+    if (part !== 'post-ntt') {
+      const from = source.indexOf('    function _useHintPack65(');
+      const close = source.indexOf('\n    }', from);
+      assert(from >= 0 && close > from, 'Upstream hint packer changed');
+      const to = close + '\n    }'.length;
+      source = source.slice(0, from) + `    function _useHintPack65(uint256 w, uint256 hintBits, uint256 out) private pure {
+        assembly ("memory-safe") {
+            function nibble(r, hint) -> n {
+                let lo := mod(r, 523776)
+                n := add(div(r, 523776), gt(lo, 261888))
+                if hint {
+                    // Unsigned subtraction wraps at zero, excluding it from 1..261888.
+                    n := add(n, sub(shl(1, lt(sub(lo, 1), 261888)), 1))
+                }
+                n := and(n, 15)
+            }
+            let outEnd := add(out, 128)
+            for {} lt(out, outEnd) { out := add(out, 32) } {
+                let word := 0
+                for { let end := add(w, 2048) } lt(w, end) { w := add(w, 64) } {
+                    let low := nibble(mload(w), and(hintBits, 1))
+                    let high := nibble(mload(add(w, 32)), and(hintBits, 2))
+                    word := or(shl(8, word), or(low, shl(4, high)))
+                    hintBits := shr(2, hintBits)
+                }
+                mstore(out, word)
+            }
+        }
+    }` + source.slice(to);
+    }
+    if (part !== 'post-hint') {
+      const inv = source.indexOf('    function invNtt(');
+      const from = source.indexOf('            function quad(j, e, h, z1, z2, z3, f) {', inv);
+      const to = source.indexOf('\n            let end := add(p, 0x2000)', from);
+      assert(inv >= 0 && from > inv && to > from);
+      const scaledQuad = source.slice(from, to);
+      // Only pure sums stay lazy before the final scale; twiddle products stay canonical.
+      // The lazy values remain below 256q.
+      const lazyQuad = scaledQuad.replace('quad(j, e, h, z1, z2, z3, f)', 'quadLazy(j, e, h, z1, z2, z3)')
+        .replace('mulmod(add(a0, a2), f, Q)', 'add(a0, a2)')
+        .replace('mulmod(add(a1, a3), f, Q)', 'add(a1, a3)');
+      assert(!/\bf\b/.test(lazyQuad));
+      source = source.slice(0, to) + '\n' + lazyQuad + source.slice(to);
+      const start = source.indexOf('                    quad(\n', to);
+      const end = source.indexOf('\n                    z12 :=', start);
+      assert(start >= 0 && end > start);
+      const call = source.slice(start, end);
+      replaceOnce(call, `                    switch f
+                    case 1 {
+                        quadLazy(s, add(s, h), h, shr(224, mload(z12)), shr(224, mload(sub(z12, 4))), shr(224, mload(z3)))
+                    }
+                    default {
+${call.split('\n').map(line => '    ' + line).join('\n')}
+                    }`);
+    }
+    return source;
+  }
   if (mode === 'fused-iota') {
     replaceOnce('function round(a, o, dp) {','function round(a, o, dp, rc) {');
     replaceOnce('mstore(o, xor(b0, and(not(b1), b2)))','mstore(o, xor(rc, xor(b0, and(not(b1), b2))))');
