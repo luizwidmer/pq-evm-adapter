@@ -1,11 +1,11 @@
 # Framework and benchmark method
 
-The framework is a research bench, not a proposed chain standard. It separates an immutable authorization kernel, a verifier module, and service-owned state transition rules. `CounterService` is one example; it runs the same workload with either verifier.
+The framework is a research bench, not a proposed chain standard. It separates an immutable authorization kernel, a verifier module, and service-owned state transition rules. `CounterService` is one example; it runs the same workload with any of the tested ML-DSA profiles.
 
 ## Boundaries
 
 - **Kernel** binds protocol domain, chain, contract, verifier profile, instance salt, nonce, expiry and exact action bytes in a single ABI-encoded signing message. Every instance selects one verifier and key at deployment and pins their code hashes. There is no negotiation, mutable registry, or fallback to another profile.
-- **Verifier** supplies a profile ID, expected key-blob length, and a read-only signature check. Select a reviewed, non-upgradeable implementation. A code hash alone cannot establish whether arbitrary module behavior is trustworthy or whether a supplied key is the intended one. The benchmark uses Fireblocks ML-DSA-44 with an expanded key and SKALE ML-DSA-87 with a raw key; these measure implementations and provisioning models, not just parameter sets.
+- **Verifier** supplies a profile ID, expected key-blob length, and a read-only signature check. Select a reviewed, non-upgradeable implementation. A code hash alone cannot establish whether arbitrary module behavior is trustworthy or whether a supplied key is the intended one. The benchmark uses Fireblocks ML-DSA-44 with an expanded key and SKALE ML-DSA-65 and ML-DSA-87 with raw keys; these measure implementations and provisioning models, not just parameter sets.
 - **Service** defines its actions, state, and gas budget. The kernel does not impose a gas-price target or verification gas allowance. Chain transaction limits still apply. A relayer may submit a signed action but cannot alter it. There is no custody, real funds, or public network deployment.
 
 ## Atomic batching
@@ -18,8 +18,11 @@ Run `npm test` on Windows. The benchmark takes an Anvil snapshot, measures eight
 
 | Profile | Eight signed transactions | One signed batch | Reduction |
 |---|---:|---:|---:|
-| ML-DSA-44 / expanded | 11,444,844 gas | 1,559,483 gas | 86.4% |
-| ML-DSA-87 / raw | 100,576,056 gas | 12,798,235 gas | 87.3% |
+| ML-DSA-44 / expanded | 11,443,329 gas | 1,559,328 gas | 86.4% |
+| ML-DSA-65 / raw | 66,307,765 gas | 8,514,300 gas | 87.2% |
+| ML-DSA-87 / raw | 100,539,231 gas | 12,791,033 gas | 87.3% |
+
+The raw ML-DSA-65 test accepted OpenSSL-generated [FIPS 204](https://csrc.nist.gov/pubs/fips/204/final) signatures on stock Osaka. A single signed ADD used 8,322,209 gas and SUB used 8,288,691. It rejects other parameter sets, a different ML-DSA-65 key, changed actions and replay.
 
 ML-DSA-87 averaged about 1.60M gas per operation in the eight-operation batch, versus 12.57M per separately signed operation. This does not reduce the cost of an isolated action or provide multisigner aggregation.
 

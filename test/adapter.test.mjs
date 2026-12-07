@@ -263,7 +263,7 @@ test('ML-DSA-87 is the direct EVM baseline with no downgrade', {timeout: 120000}
   t.diagnostic('ML-DSA-87 SUB transaction gas: ' + second.gasUsed);
 });
 
-test('one EVM service runs unchanged with either pinned PQ verifier profile', {timeout: 120000}, async (t) => {
+test('one EVM service runs unchanged with all three pinned ML-DSA parameter sets', {timeout: 120000}, async (t) => {
   const c = compile();
   const provider = await localEvm(t);
   const owner = await provider.getSigner(0);
@@ -278,17 +278,25 @@ test('one EVM service runs unchanged with either pinned PQ verifier profile', {t
   const helper = await deployRuntime(owner, read('vendor/fireblocks/helpers/f1600_170.hex'));
   const underlying44 = await deploy(artifactPath + 'MLDSA44Verifier.sol', 'MLDSA44Verifier', helper);
   const v44 = await deploy(profileFile, 'MLDSA44ExpandedProfile', underlying44.target);
+  const v65 = await deploy(profileFile, 'MLDSA65RawProfile');
   const v87 = await deploy(profileFile, 'MLDSA87RawProfile');
   const key44 = generateKeyPairSync('ml-dsa-44');
+  const key65 = generateKeyPairSync('ml-dsa-65');
   const key87 = generateKeyPairSync('ml-dsa-87');
   const data44 = keyBlobFor(key44.publicKey);
+  const raw65 = key65.publicKey.export({format:'raw-public'});
+  assert.equal(raw65.length, 1952);
+  const data65 = '0x00' + raw65.toString('hex');
   const data87 = '0x00' + key87.publicKey.export({format:'raw-public'}).toString('hex');
   const blob44 = await deployRuntime(owner, data44);
+  const blob65 = await deployRuntime(owner, data65);
   const blob87 = await deployRuntime(owner, data87);
   const id44 = await v44.profileId();
+  const id65 = await v65.profileId();
   const id87 = await v87.profileId();
-  assert.notEqual(id44, id87);
+  assert.equal(new Set([id44, id65, id87]).size, 3);
   const backendHash44 = keccak256(await provider.getCode(v44.target));
+  const backendHash65 = keccak256(await provider.getCode(v65.target));
   const backendHash87 = keccak256(await provider.getCode(v87.target));
   const salt = hexlify(randomBytes(32));
   const newService = (backend, id, backendHash, key, keyHash) =>
@@ -298,8 +306,11 @@ test('one EVM service runs unchanged with either pinned PQ verifier profile', {t
   await assert.rejects(() => newService(v87, id87, backendHash87, blob44, keccak256(data44)));
   await assert.rejects(() => newService(v87, id87, backendHash87, blob87, keccak256(data44)));
   const service44 = await newService(v44, id44, backendHash44, blob44, keccak256(data44));
+  await assert.rejects(() => newService(v65, id65, backendHash65, blob87, keccak256(data87)));
+  const service65 = await newService(v65, id65, backendHash65, blob65, keccak256(data65));
   const service87 = await newService(v87, id87, backendHash87, blob87, keccak256(data87));
   assert.equal(await service44.profileId(), id44);
+  assert.equal(await service65.profileId(), id65);
   assert.equal(await service87.profileId(), id87);
   const deadline = BigInt((await provider.getBlock('latest')).timestamp + 600);
   const add = AbiCoder.defaultAbiCoder().encode(['uint8','uint256'], [1,7]);
@@ -311,7 +322,15 @@ test('one EVM service runs unchanged with either pinned PQ verifier profile', {t
   const wrongProfile = await signed(service87, key44, 0, add);
   await assert.rejects(service87.execute.staticCall(0, deadline, add, wrongProfile, gas),
     e => e.revert?.name === 'InvalidSignature');
-  for (const [label, service, pair] of [['44',service44,key44], ['87',service87,key87]]) {
+  const profile65Signature = await signed(service65, key65, 0, add);
+  assert.equal(getBytes(profile65Signature).length, 3309);
+  for (const wrongKey of [key44, key87, generateKeyPairSync('ml-dsa-65')]) {
+    await assert.rejects(service65.execute.staticCall(0, deadline, add,
+      await signed(service65, wrongKey, 0, add), gas), e => e.revert?.name === 'InvalidSignature');
+  }
+  await assert.rejects(service87.execute.staticCall(0, deadline, add,
+    await signed(service87, key65, 0, add), gas), e => e.revert?.name === 'InvalidSignature');
+  for (const [label, service, pair] of [['44',service44,key44], ['65',service65,key65], ['87',service87,key87]]) {
     const forged = await signed(service, pair, 0, sub);
     await assert.rejects(service.execute.staticCall(0, deadline, add, forged, gas),
       e => e.revert?.name === 'InvalidSignature');
