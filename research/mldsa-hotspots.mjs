@@ -16,6 +16,60 @@ export function specializeMLDSA(source, mode) {
     assert.equal(iota?.length, 2);
     return source.replace(/^\s*mstore\((?:b|ks), xor\(mload\((?:b|ks)\), mload\(add\(rcp,[^\n]+$/gm, '');
   }
+  if (/^fused-row[248]$/.test(mode)) {
+    // Keep the existing implementation for the other parameter sets. The branch
+    // is selected by the internal, fixed ML-DSA-87 parameter L=7, not calldata.
+    source = specializeMLDSA(source, 'packed-pair4-t4');
+    const width = Number(mode.at(-1));
+    replaceOnce('            mulPackedA(_ptr(blob) + A_HAT_OFFSET, zHat, accs, k, l);', [
+      '            if (l == 7) {',
+      '                uint256 a = _ptr(blob) + A_HAT_OFFSET;',
+      '                mulPackedA87Complete(a, zHat, accs, cHat, a + p.aHatBytes);',
+      '            } else {',
+      '                mulPackedA(_ptr(blob) + A_HAT_OFFSET, zHat, accs, k, l);',
+      '            }'
+    ].join('\n'));
+    replaceOnce('                _subProductPacked(acc, cHat, _ptr(blob) + A_HAT_OFFSET + p.aHatBytes + i * 768);',
+      '                if (l != 7) _subProductPacked(acc, cHat, _ptr(blob) + A_HAT_OFFSET + p.aHatBytes + i * 768);');
+    const off = (p, n) => n ? 'add(' + p + ', ' + n + ')' : p;
+    const coef = (p, n) => n ? 'and(shr(' + (232 - n * 24) + ', ' + p + '), 0xffffff)' : 'shr(232, ' + p + ')';
+    const work = Array.from({length: width}, (_, n) => {
+      const terms = Array.from({length: 7}, (_, j) =>
+        'mul(' + coef('a' + j, n) + ', mload(' + off('z', 8192 * j + 32 * n) + '))');
+      const sum = terms.reduce((a, b) => 'add(' + a + ', ' + b + ')');
+      return 'mstore(' + off('d', 32 * n) + ', addmod(' + sum + ', sub(Q, mulmod(mload(' +
+        off('c', 32 * n) + '), ' + coef('tk', n) + ', Q)), Q))';
+    });
+    const helper = [
+      // Each sum is unreduced and bounded as in _verifyCore. Subtraction and
+      // reduction use the original ADDMOD/MULMOD formula before inverse NTT.
+      '    function mulPackedA87Complete(uint256 a, uint256 zp, uint256 out, uint256 cp, uint256 t)',
+      '        private pure {',
+      '        assembly ("memory-safe") {',
+      '            for { let i := 0 } lt(i, 8) { i := add(i, 1) } {',
+      '                let d := add(out, mul(i, ACC_STRIDE))',
+      '                let end := add(d, 8192)',
+      '                let z := zp',
+      '                let c := cp',
+      '                for {} lt(d, end) {} {',
+      ...Array.from({length: 7}, (_, j) => '                    let a' + j + ' := mload(' + off('a', j * 768) + ')'),
+      '                    let tk := mload(t)',
+      ...work.map(op => '                    ' + op),
+      '                    d := add(d, ' + width * 32 + ')',
+      '                    z := add(z, ' + width * 32 + ')',
+      '                    c := add(c, ' + width * 32 + ')',
+      '                    a := add(a, ' + width * 3 + ')',
+      '                    t := add(t, ' + width * 3 + ')',
+      '                }',
+      '                a := add(a, 4608)', // The inner loop already advanced 768 bytes.
+      '            }',
+      '        }',
+      '    }',
+      ''
+    ].join('\n');
+    replaceOnce('    function _subProductPacked(', helper + '\n    function _subProductPacked(');
+    return source;
+  }
   if (mode === 'packed-matrix8' || mode === 'packed-pair4' || mode === 'packed-pair4-t4') {
     const pair = mode.startsWith('packed-pair');
     const width = pair ? 4 : 8;

@@ -94,6 +94,12 @@ four at a time, cut a first ADD from **5,494,351 to 4,508,895 gas (17.9%)**.
 All three keys saved **985,456 gas** for both a first ADD and an eight-action
 batch; the opt-in tests also checked identical state and events.
 
+The [fused-row follow-up](docs/mldsa-fused-rows.md) combined the matrix
+multiply and public-key subtraction. It cut the matched first ADD further,
+from **4.51M to 4.24M gas** (another **267,065 gas**, **22.8%** below stock).
+An eight-action batch cost **4.44M gas total**, about **554,500 per action**
+with one signature. The fused verifier is still opt-in.
+
 ## Application demos
 
 All demos passed with both signature profiles. They are adapter workloads,

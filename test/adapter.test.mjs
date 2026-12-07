@@ -930,7 +930,9 @@ if (process.env.PQ_OPTIMIZATION_LOOPS === '1') {
 
       const factory = await deploy(factoryFile, factoryName);
       const stock = await provider.send('eth_getCode', [factory.target, 'latest']);
-      const modes = ['stock', 'packed-matrix4', 'packed-matrix8', 'packed-pair4', 'packed-pair4-t4'];
+      const fused = process.env.PQ_FUSED_MATRIX === '1';
+      const modes = fused ? ['stock', 'packed-pair4-t4', 'fused-row2', 'fused-row4', 'fused-row8']
+        : ['stock', 'packed-matrix4', 'packed-matrix8', 'packed-pair4', 'packed-pair4-t4'];
       const code = { stock };
       const sizes = {};
       for (const mode of modes) {
