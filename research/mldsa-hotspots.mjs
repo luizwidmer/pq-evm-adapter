@@ -16,6 +16,45 @@ export function specializeMLDSA(source, mode) {
     assert.equal(iota?.length, 2);
     return source.replace(/^\s*mstore\((?:b|ks), xor\(mload\((?:b|ks)\), mload\(add\(rcp,[^\n]+$/gm, '');
   }
+  if (mode === 'packed-matrix8' || mode === 'packed-pair4' || mode === 'packed-pair4-t4') {
+    const pair = mode.startsWith('packed-pair');
+    const width = pair ? 4 : 8;
+    const offset = (p, n) => n ? 'add(' + p + ', ' + n + ')' : p;
+    const field = (w, n) => n ? 'and(shr(' + (232 - n * 24) + ', ' + w + '), 0xffffff)' : 'shr(232, ' + w + ')';
+    const loop = (fused) => {
+      const ops = Array.from({length: width}, (_, n) => {
+        const a = offset('pa', n * 32);
+        const product = 'mul(' + field('word', n) + ', mload(' + offset('pz', n * 32) + '))';
+        const next = 'mul(' + field('word2', n) + ', mload(' + offset('pz', 8192 + n * 32) + '))';
+        return 'mstore(' + a + ', add(mload(' + a + '), ' + (fused ? 'add(' + product + ', ' + next + ')' : product) + '))';
+      });
+      return 'let pz := add(zHat, shl(13, j))\n' +
+        'let psrc := src\n' +
+        'for { let pa := acc } lt(pa, end) { pa := add(pa, ' + (width * 32) + ') pz := add(pz, ' + (width * 32) + ') psrc := add(psrc, ' + (width * 3) + ') } {\n' +
+        'let word := mload(psrc)\n' +
+        (fused ? 'let word2 := mload(add(psrc, 768))\n' : '') + ops.join('\n') + '\n}';
+    };
+    const begin = source.indexOf('                for { let j := 0 } lt(j, l)', source.indexOf('function mulPackedA('));
+    const end = source.indexOf('\n            }\n        }\n    }', begin);
+    assert(begin >= 0 && end > begin);
+    const single = 'for {} lt(j, l) { j := add(j, 1) src := add(src, 768) } {\n' + loop(false) + '\n}';
+    // Adjacent columns share accumulator loads and stores. Keep the odd tail for ML-DSA-65/-87.
+    const pairs = pair ? 'for {} lt(add(j, 1), l) { j := add(j, 2) src := add(src, 1536) } {\n' + loop(true) + '\n}\n' : '';
+    source = source.slice(0, begin) + 'let end := add(acc, 0x2000)\nlet j := 0\n' + pairs + single + source.slice(end);
+    if (mode === 'packed-pair4-t4') {
+      const a = source.indexOf('            for {} lt(acc, end)', source.indexOf('function _subProductPacked('));
+      const b = source.indexOf('\n        }\n    }', a);
+      assert(a >= 0 && b > a);
+      const ops = Array.from({length: 4}, (_, n) => {
+        const d = offset('acc', n * 32);
+        return 'mstore(' + d + ', addmod(mload(' + d + '), sub(Q, mulmod(mload(' +
+          offset('c', n * 32) + '), ' + field('word', n) + ', Q)), Q))';
+      });
+      source = source.slice(0, a) + 'for {} lt(acc, end) { acc := add(acc, 128) c := add(c, 128) t := add(t, 12) } {\n' +
+        'let word := mload(t)\n' + ops.join('\n') + '\n}' + source.slice(b);
+    }
+    return source;
+  }
   if (mode === 'packed-matrix4') {
     // Four 24-bit coefficients come from one word instead of four overlapping loads.
     // There are exactly 256 coefficients per polynomial, so no tail path is needed.

@@ -18,7 +18,7 @@ const artifactPath = 'vendor/fireblocks/src/';
 const localChain = 31337;
 
 let compiled;
-function compile(variant) {
+function compile(variant, target) {
   if (!variant && compiled) return compiled;
   const entries = ['contracts/PQAdapter.sol', 'contracts/PQAdapter87.sol',
     'contracts/framework/PackedCounterService.sol', 'contracts/framework/PQFramework.sol', 'contracts/framework/KEMKeyDirectory.sol', 'contracts/framework/ProofCounterService.sol', 'contracts/framework/MLDSAProfiles.sol',
@@ -34,7 +34,7 @@ function compile(variant) {
     ]])),
     settings: {
       optimizer: { enabled: true, runs: 10000 }, viaIR: true, evmVersion: 'osaka',
-      outputSelection: variant ? { [probe]: { '*': ['abi', 'evm.bytecode.object'] } }
+      outputSelection: variant ? { [target ?? probe]: { '*': ['abi', 'evm.bytecode.object', 'evm.deployedBytecode.object'] } }
         : { '*': { '*': ['abi', 'evm.bytecode.object'] } }
     }
   };
@@ -908,4 +908,117 @@ if (process.env.PQ_MLDSA_HOTSPOTS === '1') {
     }
     assert.equal(receipts.length, 6);
   });
+}
+
+if (process.env.PQ_OPTIMIZATION_LOOPS === '1') {
+  test('registered ML-DSA-87 optimization sweep compares identical signed counter transactions',
+    { timeout: 300_000 }, async (t) => {
+      const provider = await localEvm(t);
+      const deployer = await provider.getSigner(0);
+      const relayer = await provider.getSigner(1);
+      const gas = { gasLimit: 16_777_216n };
+      const factoryFile = 'vendor/skale/src/MLDSAKeyFactory.sol';
+      const factoryName = 'MLDSAKeyFactory';
+      const profileFile = 'contracts/framework/MLDSA87RegisteredProfile.sol';
+      const counterFile = 'contracts/framework/PQFramework.sol';
+      const baseline = compile();
+      async function deploy(file, name, ...args) {
+        const a = baseline[file][name];
+        return (await new ContractFactory(a.abi, '0x' + a.evm.bytecode.object, deployer)
+          .deploy(...args, gas)).waitForDeployment();
+      }
+
+      const factory = await deploy(factoryFile, factoryName);
+      const stock = await provider.send('eth_getCode', [factory.target, 'latest']);
+      const modes = ['stock', 'packed-matrix4', 'packed-matrix8', 'packed-pair4', 'packed-pair4-t4'];
+      const code = { stock };
+      const sizes = {};
+      for (const mode of modes) {
+        if (mode !== 'stock') {
+          code[mode] = '0x' + compile(mode, factoryFile)[factoryFile][factoryName].evm.deployedBytecode.object;
+        }
+        sizes[mode] = getBytes(code[mode]).length;
+        assert(sizes[mode] <= 24_576, mode + ' exceeds runtime code limit');
+      }
+      t.diagnostic('optimization runtime bytes ' + JSON.stringify(sizes));
+
+      const one = AbiCoder.defaultAbiCoder().encode(['uint256', 'uint256'], [1,7]);
+      const batch = '0x' + one.slice(2).repeat(8);
+      const salt = keccak256('0x0107');
+      const wrongSigner = generateKeyPairSync('ml-dsa-87').privateKey;
+      for (let trial = 0; trial < 3; ++trial) {
+        const {publicKey, privateKey} = generateKeyPairSync('ml-dsa-87');
+        const pk = publicKey.export({format: 'raw-public'});
+        const keyData = '0x00' + pk.toString('hex');
+        const keyBlob = await deployRuntime(deployer, keyData);
+        for (const registration of [
+          () => factory.registerT(2, pk, gas), () => factory.registerAPart(2, pk, 0, gas),
+          () => factory.registerAPart(2, pk, 1, gas)
+        ]) assert.equal((await (await registration()).wait()).status, 1);
+
+        const deadline = BigInt((await provider.getBlock('latest')).timestamp + 600);
+        const receipts = {};
+        const signed = [];
+        for (const mode of modes) {
+          const snapshot = await provider.send('evm_snapshot', []);
+          try {
+            // Local fixture only. All variants see exactly the same registered cache,
+            // addresses, nonce, signer and transaction bytes. Deploy fresh bindings
+            // after the substitution so actual production code-hash checks still run.
+            if (mode !== 'stock') await provider.send('anvil_setCode', [factory.target, code[mode]]);
+            assert.equal(await provider.send('eth_getCode', [factory.target, 'latest']), code[mode]);
+            assert.equal(await factory.isRegistered(2, keccak256(pk)), true);
+            const profile = await deploy(profileFile, 'MLDSA87RegisteredProfile', factory.target, keccak256(code[mode]));
+            const service = (await deploy(counterFile, 'CounterService', profile.target, await profile.profileId(),
+              keccak256(await provider.send('eth_getCode', [profile.target, 'latest'])),
+              keyBlob, keccak256(keyData), salt)).connect(relayer);
+            const measured = [];
+            for (const [index, action] of [one, batch].entries()) {
+              const nonce = BigInt(index);
+              const message = await service.signingMessage(nonce, deadline, action);
+              const expected = index === 0 ? 7n : 63n;
+              if (mode === 'stock') {
+                signed[index] = { message, signature: hexlify(sign(null, getBytes(message), privateKey)) };
+              }
+              assert.equal(message, signed[index].message);
+              const signature = signed[index].signature;
+              const args = [nonce, deadline, action, signature];
+              const data = service.interface.encodeFunctionData('execute', args);
+              if (mode === 'stock') signed[index].data = data;
+              assert.equal(data, signed[index].data);
+              if (index === 0) {
+                const damaged = getBytes(signature);
+                damaged[0] ^= 1;
+                for (const [badAction, badSig] of [[batch, signature], [action, damaged],
+                  [action, sign(null, getBytes(message), wrongSigner)], [action, damaged.subarray(1)]]) {
+                  await assert.rejects(service.execute.staticCall(nonce, deadline, badAction, badSig, gas),
+                    e => e.revert?.name === 'InvalidSignature');
+                }
+              }
+              const receipt = await (await service.execute(...args, gas)).wait();
+              assert.equal(receipt.status, 1);
+              assert.equal(BigInt(await provider.send('eth_getStorageAt', [service.target, '0x0', 'latest'])), nonce + 1n);
+              assert.equal(BigInt(await provider.send('eth_getStorageAt', [service.target, '0x1', 'latest'])), expected);
+              assert.equal(receipt.logs.length, 1);
+              if (mode === 'stock') signed[index].log = [receipt.logs[0].data, ...receipt.logs[0].topics];
+              assert.deepEqual([receipt.logs[0].data, ...receipt.logs[0].topics], signed[index].log);
+              await assert.rejects(service.execute.staticCall(...args, gas), e => e.revert?.name === 'InvalidNonce');
+              measured.push(Number(receipt.gasUsed));
+            }
+            receipts[mode] = measured;
+          } finally {
+            assert.equal(await provider.send('evm_revert', [snapshot]), true);
+          }
+        }
+        const savings = Object.fromEntries(modes.slice(1).map(mode => [mode,
+          receipts.stock.map((stockGas, i) => stockGas - receipts[mode][i])]));
+        for (let i = 1; i < modes.length; ++i) {
+          for (const index of [0, 1]) {
+            assert(receipts[modes[i]][index] < receipts[modes[i-1]][index],
+              modes[i] + ' must save gas over ' + modes[i-1] + ' for both workloads');
+          }
+        }
+        t.diagnostic('optimization trial ' + JSON.stringify({trial, receipts, savings}));
+      }
+    });
 }

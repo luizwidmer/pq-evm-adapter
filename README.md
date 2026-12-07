@@ -87,6 +87,13 @@ The [raw sampler follow-up](docs/mldsa-raw-sampler.md) saved **20,482 gas
 (~0.16%)** with bulk workspace clearing. Keeping Keccak theta state on the
 stack regressed by **3.48–3.55M gas** and was rejected. Defaults are unchanged.
 
+The [full-transaction optimization sweep](docs/mldsa-optimization-loops.md)
+then tested four registered factory variants with the same signed inputs.
+The best, pairing matrix columns and loading transformed-key coefficients
+four at a time, cut a first ADD from **5,494,351 to 4,508,895 gas (17.9%)**.
+All three keys saved **985,456 gas** for both a first ADD and an eight-action
+batch; the opt-in tests also checked identical state and events.
+
 ## Application demos
 
 All demos passed with both signature profiles. They are adapter workloads,
