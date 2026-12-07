@@ -18,7 +18,7 @@ let compiled;
 function compile() {
   if (compiled) return compiled;
   const entries = ['contracts/PQAdapter.sol', 'contracts/PQAdapter87.sol',
-    'contracts/framework/PQFramework.sol', 'contracts/framework/KEMKeyDirectory.sol', 'contracts/framework/MLDSAProfiles.sol',
+    'contracts/framework/PQFramework.sol', 'contracts/framework/KEMKeyDirectory.sol', 'contracts/framework/ProofCounterService.sol', 'contracts/framework/MLDSAProfiles.sol',
     'contracts/framework/SLHDSASHA2_128sProfile.sol', 'vendor/glaux/src/GlauxSlhVerifier.sol', 'contracts/framework/MLDSA87RegisteredProfile.sol', 'vendor/skale/src/MLDSAKeyFactory.sol',
     'vendor/skale/src/MLDSA.sol', 'vendor/skale/src/IMLDSAVerifier.sol', ...readdirSync(new URL(artifactPath, root))
     .filter(name => name.endsWith('.sol')).map(name => artifactPath + name)];
@@ -527,4 +527,73 @@ test('a PQ-authorized directory binds an off-chain ML-KEM-1024 key', {timeout: 1
   assert.deepEqual(Array.from(await directory.activeKey()), [3n,zero,zero,0n]);
   t.diagnostic('KEM directory register / rotate / revoke gas (includes SLH signature): ' +
     [receipt.gasUsed, rotation.gasUsed, revokeReceipt.gasUsed].join('/'));
+});
+
+test('signed transitions can use a curve-free public proof on the existing EVM', {timeout: 120000}, async (t) => {
+  const cs = compile();
+  const provider = await localEvm(t);
+  const owner = await provider.getSigner(0);
+  const relayer = await provider.getSigner(1);
+  const gas = {gasLimit: 16_777_216n};
+  async function deploy(file, name, ...args) {
+    const a = cs[file][name];
+    return (await new ContractFactory(a.abi, '0x' + a.evm.bytecode.object, owner)
+      .deploy(...args, gas)).waitForDeployment();
+  }
+  const path = 'contracts/framework/ProofCounterService.sol';
+  const signer = generateKeyPairSync('slh-dsa-sha2-128s');
+  const keyData = '0x00' + Buffer.from(signer.publicKey.export({format:'raw-public'})).toString('hex');
+  const keyBlob = await deployRuntime(owner, keyData);
+  const slh = await deploy('vendor/glaux/src/GlauxSlhVerifier.sol', 'GlauxSlhVerifier');
+  const hashCode = async c => keccak256(await provider.getCode(c.target));
+  const profile = await deploy('contracts/framework/SLHDSASHA2_128sProfile.sol', 'SLHDSASHA2_128sProfile',
+    slh.target, await hashCode(slh));
+  const verifier = await deploy(path, 'MerkleCounterVerifier');
+  const index = 173;
+  const values = Array.from({length:256}, (_, i) => BigInt(i * 3));
+  const value = values[index];
+  function tree(vs) {
+    let layer = vs.map(v => keccak256('0x00' + v.toString(16).padStart(16,'0')));
+    let cursor = index;
+    const path = [];
+    while (layer.length > 1) {
+      path.push(layer[cursor ^ 1].slice(2));
+      cursor = Math.floor(cursor / 2);
+      layer = Array.from({length:layer.length / 2}, (_,i) =>
+        keccak256('0x01' + layer[i*2].slice(2) + layer[i*2 + 1].slice(2)));
+    }
+    return [layer[0], '0x' + path.join('')];
+  }
+  const [before, witness] = tree(values);
+  values[index]++;
+  const [after] = tree(values);
+  const args = [profile.target, await profile.profileId(), await hashCode(profile), keyBlob,
+    keccak256(keyData), hexlify(randomBytes(32)), verifier.target];
+  await assert.rejects(() => deploy(path, 'ProofCounterService', ...args, '0x' + '00'.repeat(32), before));
+  const service = (await deploy(path, 'ProofCounterService', ...args, await hashCode(verifier), before)).connect(relayer);
+  const expiry = BigInt((await provider.getBlock('latest')).timestamp) + 600n;
+  const action = (out, proof) => AbiCoder.defaultAbiCoder().encode(
+    ['bytes32','bytes32','uint8','uint64','bytes'], [before,out,index,value,proof]);
+  const signFor = async (n, a) => sign(null, getBytes(await service.signingMessage(n,expiry,a)), signer.privateKey);
+  const valid = action(after,witness);
+  const signBad = async bad => assert.rejects(service.execute.staticCall(0, expiry, bad, await signFor(0,bad), gas),
+    e => e.revert?.name === 'InvalidTransition');
+  await signBad(action(keccak256(after),witness));
+  await signBad(action(after,witness.slice(0,-2)));
+  const changed = (parseInt(witness.slice(2,4),16) ^ 1).toString(16).padStart(2,'0');
+  await signBad(action(after,'0x' + changed + witness.slice(4)));
+  assert.equal(await service.stateRoot(), before);
+  assert.equal(await service.nonce(), 0n);
+  const authorized = await signFor(0,valid);
+  await assert.rejects(service.execute.staticCall(0,expiry,valid,Buffer.alloc(7856),gas),
+    e => e.revert?.name === 'InvalidSignature');
+  const tx = await service.execute(0,expiry,valid,authorized,gas);
+  const receipt = await tx.wait();
+  assert.equal(receipt.status, 1);
+  assert.equal(await service.stateRoot(), after);
+  assert.equal(await service.nonce(), 1n);
+  await assert.rejects(service.execute.staticCall(1,expiry,valid,await signFor(1,valid),gas),
+    e => e.revert?.name === 'InvalidTransition');
+  t.diagnostic('Hash-only proof update including SLH authorization: ' + receipt.gasUsed +
+    ' gas; ' + getBytes(tx.data).length + ' calldata bytes (256-byte witness)');
 });
