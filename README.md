@@ -83,6 +83,10 @@ work dominant on both paths. A four-coefficient load saved **805,800 gas
 The opt-in run passed **14 tests** (13 default + 1 differential benchmark);
 production profiles and the stock EVM are unchanged.
 
+The [raw sampler follow-up](docs/mldsa-raw-sampler.md) saved **20,482 gas
+(~0.16%)** with bulk workspace clearing. Keeping Keccak theta state on the
+stack regressed by **3.48–3.55M gas** and was rejected. Defaults are unchanged.
+
 ## Application demos
 
 All demos passed with both signature profiles. They are adapter workloads,

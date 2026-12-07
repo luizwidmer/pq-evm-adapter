@@ -829,16 +829,22 @@ if (process.env.PQ_MLDSA_HOTSPOTS === '1') {
     const factory = await deploy(baseline, factoryFile, 'MLDSAKeyFactory');
     const stock = await deploy(compile('stock'), probeFile, probeName);
     const instrumented = await deploy(compile('profile'), probeFile, probeName);
-    const candidate = await deploy(compile('fused-iota'), probeFile, probeName);
-    const packed = await deploy(compile('packed-matrix4'), probeFile, probeName);
-    const stockSize = getBytes(await provider.getCode(stock.target)).length;
-    const candidateSize = getBytes(await provider.getCode(candidate.target)).length;
-    const packedSize = getBytes(await provider.getCode(packed.target)).length;
-    t.diagnostic('mldsa-probe-bytes ' + JSON.stringify({ stock: stockSize, fusedIota: candidateSize, packedMatrix: packedSize }));
+    const choices = process.env.PQ_RAW_SAMPLER === '1'
+      ? { stackTheta: 'stack-theta', zeroCopy: 'sampler-zero-copy' }
+      : { fusedIota: 'fused-iota', packedMatrix: 'packed-matrix4' };
+    const variants = { stock };
+    for (const [label, mode] of Object.entries(choices)) {
+      variants[label] = await deploy(compile(mode), probeFile, probeName);
+    }
+    const sizes = {};
+    for (const [label, probe] of Object.entries(variants)) {
+      sizes[label] = getBytes(await provider.getCode(probe.target)).length;
+    }
+    t.diagnostic('mldsa-probe-bytes ' + JSON.stringify(sizes));
     for (const length of [0, 1, 63, 64, 135, 136, 137, 272, 1024]) {
       const input = Buffer.from(Array.from({length}, (_, i) => (i * 113 + 41) & 255));
       const expected = createHash('shake256', { outputLength: 64 }).update(input).digest('hex');
-      for (const probe of [stock, candidate, packed]) {
+      for (const probe of Object.values(variants)) {
         const [first, second] = await probe.shake(input);
         assert.equal(first.slice(2) + second.slice(2), expected);
       }
@@ -864,7 +870,7 @@ if (process.env.PQ_MLDSA_HOTSPOTS === '1') {
       for (const lane of ['raw','registered']) {
         const prefix = lane === 'raw' ? [pk] : [factory.target, hash];
         const inputs = [...prefix, message, signature];
-        for (const probe of [stock, candidate, packed]) {
+        for (const probe of Object.values(variants)) {
           assert.equal(await probe[lane].staticCall(...inputs, gas), true);
           assert.equal(await probe[lane].staticCall(...prefix, message, damaged, gas), false);
           assert.equal(await probe[lane].staticCall(...prefix, Buffer.concat([message, Buffer.from([1])]),
@@ -884,19 +890,18 @@ if (process.env.PQ_MLDSA_HOTSPOTS === '1') {
           }));
           return true;
         });
-        const stockTx = await stock.connect(relayer)[lane].send(...inputs, gas);
-        const candidateTx = await candidate.connect(relayer)[lane].send(...inputs, gas);
-        const packedTx = await packed.connect(relayer)[lane].send(...inputs, gas);
-        assert.equal(stockTx.data, candidateTx.data);
-        assert.equal(stockTx.data, packedTx.data);
-        const a = await stockTx.wait(), b = await candidateTx.wait();
-        assert.equal(a.status, 1);
-        assert.equal(b.status, 1);
-        const p = await packedTx.wait();
-        assert.equal(p.status, 1);
-        const row = { lane, length, stages: measured, stockGas: Number(a.gasUsed), fusedIotaGas: Number(b.gasUsed),
-          saved: Number(a.gasUsed - b.gasUsed), packedMatrixGas: Number(p.gasUsed),
-          packedSaved: Number(a.gasUsed - p.gasUsed) };
+        let calldata;
+        const txGas = {};
+        for (const [label, probe] of Object.entries(variants)) {
+          const tx = await probe.connect(relayer)[lane].send(...inputs, gas);
+          calldata ??= tx.data;
+          assert.equal(tx.data, calldata);
+          const receipt = await tx.wait();
+          assert.equal(receipt.status, 1);
+          txGas[label] = Number(receipt.gasUsed);
+        }
+        const savings = Object.fromEntries(Object.keys(choices).map(label => [label, txGas.stock - txGas[label]]));
+        const row = { lane, length, stages: measured, txGas, savings };
         receipts.push(row);
         t.diagnostic('mldsa-hotspot ' + JSON.stringify(row));
       }

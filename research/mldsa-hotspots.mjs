@@ -41,6 +41,45 @@ export function specializeMLDSA(source, mode) {
     );
     return source;
   }
+  if (mode === 'stack-theta') {
+    const from = source.indexOf('            function round(a, o, dp) {');
+    const to = source.indexOf('            let b := add(ks, 0x320)', from);
+    assert(from >= 0 && to > from);
+    let round = source.slice(from, to);
+    const start = round.indexOf('                let c0 :=');
+    const stores = round.indexOf('                mstore(\n                    dp,', start);
+    const end = round.indexOf('                let b0 :=', stores);
+    assert(start > 0 && stores > start && end > stores);
+    const theta = round.slice(stores, end);
+    const expressions = [...theta.matchAll(/mstore\(\s*(?:dp|add\(dp, 0x[0-9a-f]+\)),\s*(xor\([\s\S]*?^                    \))\s*^                \)/gm)];
+    assert.equal(expressions.length, 5);
+    const declarations = Array.from({length: 5}, (_, i) => '                let d' + i + '\n').join('');
+    const assignments = expressions.map((m, i) => '                    d' + i + ' := ' + m[1]).join('\n');
+    round = round.slice(0, start) + declarations + '                {\n' +
+      round.slice(start, stores) + assignments + '\n                }\n' + round.slice(end);
+    round = round.replace('function round(a, o, dp)', 'function round(a, o)');
+    const offsets = ['','0x20','0x40','0x60','0x80'];
+    offsets.forEach((offset, i) => {
+      const needle = offset ? 'mload(add(dp, ' + offset + '))' : 'mload(dp)';
+      assert.equal(round.split(needle).length, 6);
+      round = round.replaceAll(needle, 'd' + i);
+    });
+    source = source.slice(0, from) + round + source.slice(to);
+    replaceOnce('            let dp := add(ks, 0x940)\n', '');
+    replaceOnce('round(ks, b, dp)', 'round(ks, b)');
+    replaceOnce('round(b, ks, dp)', 'round(b, ks)');
+    return source;
+  }
+  if (mode === 'sampler-zero-copy') {
+    const from = source.indexOf('    function _initBatch(');
+    const to = source.indexOf('    function _drainSlot(', from);
+    assert(from >= 0 && to > from);
+    const section = source.slice(from, to);
+    const loop = 'for { let o := 0 } lt(o, 0x320) { o := add(o, 0x20) } { mstore(add(ks, o), 0) }';
+    assert.equal(section.split(loop).length, 2);
+    // Reads entirely past calldata are zero-padded. The destination is the same 25-word workspace.
+    return source.slice(0, from) + section.replace(loop, 'calldatacopy(ks, calldatasize(), 0x320)') + source.slice(to);
+  }
   assert.equal(mode, 'profile');
   replaceOnce('library MLDSA {','library MLDSA {\n    error StageGas(uint256[8] checkpoints, bool accepted);');
   replaceOnce(') private pure returns (bool) {\n        if (signature.length != p.sigBytes)',
