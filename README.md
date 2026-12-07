@@ -6,6 +6,8 @@ See [framework and benchmarks](docs/framework.md) and [the unchanged-EVM design 
 
 A separate [key-establishment prototype](docs/key-establishment.md) uses the EVM to authenticate public ML-KEM key commitments; the actual exchange stays off-chain.
 
+Run the [deposit-and-claim demo](docs/escrow-demo.md) with `npm run demo:escrow`: X deposits 1.25 test ETH, and Z claims the exact amount with post-quantum authorization.
+
 Run the [end-to-end adapter demo](docs/adapter-demo.md) with `npm run demo`: publish a signed key commitment on a stock EVM, encrypt off-chain, then rotate and revoke the key.
 
 A [curve-free proof prototype](docs/proof-transitions.md) checks a public Merkle state transition independently of the signing profile.

@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { AbiCoder, ContractFactory, JsonRpcProvider, ZeroHash, getBytes, hexlify, keccak256 } from 'ethers';
 import solc from 'solc';
 import { KEM_SUITE, open, seal } from './envelope.mjs';
+import { demoEscrow } from './escrow.mjs';
 
 const chainId = 31337n;
 const root = new URL('../', import.meta.url);
@@ -17,15 +18,19 @@ const slhFile = 'contracts/framework/SLHDSASHA2_128sProfile.sol';
 const rawFile = 'contracts/framework/MLDSAProfiles.sol';
 const verifierFile = 'vendor/glaux/src/GlauxSlhVerifier.sol';
 const dirFile = 'contracts/framework/KEMKeyDirectory.sol';
+const escrowFile = 'contracts/framework/PQEscrow.sol';
 const modes = ['ml-dsa-87', 'slh-dsa-sha2-128s'];
-const mode = process.argv[2] ?? modes[0];
-if (process.argv.length > 3 || !modes.includes(mode)) {
-  throw new Error('Usage: npm run demo -- [ml-dsa-87|slh-dsa-sha2-128s]');
+const args = process.argv.slice(2);
+const escrowFlow = args[0] === 'escrow';
+if (escrowFlow) args.shift();
+const mode = args[0] ?? modes[0];
+if (args.length > 1 || !modes.includes(mode)) {
+  throw new Error('Usage: npm run demo or npm run demo:escrow -- [ml-dsa-87|slh-dsa-sha2-128s]');
 }
 
 function compile() {
   const read = file => readFileSync(new URL(file, root), 'utf8');
-  const sources = Object.fromEntries([dirFile, slhFile, rawFile, verifierFile].map(
+  const sources = Object.fromEntries([escrowFlow ? escrowFile : dirFile, slhFile, rawFile, verifierFile].map(
     file => [file, { content: read(file) }]
   ));
   const result = JSON.parse(solc.compile(JSON.stringify({
@@ -124,51 +129,60 @@ try {
     profile = await deploy(slhFile, 'SLHDSASHA2_128sProfile',
       engine.target, keccak256(await provider.getCode(engine.target)));
   }
-  const directory = (await deploy(dirFile, 'KEMKeyDirectory', profile.target,
-    await profile.profileId(), keccak256(await provider.getCode(profile.target)),
-    keyReceipt.contractAddress, keccak256(code), hexlify(randomBytes(32)))).connect(relayer);
-
-  const raw = pair => Buffer.from(pair.publicKey.export({ format: 'raw-public' }));
-  const record = (suite, commitment, expiry) =>
-    abi.encode(['bytes32', 'bytes32', 'uint64'], [suite, commitment, expiry]);
-  const first = generateKeyPairSync('ml-kem-1024');
-  const next = generateKeyPairSync('ml-kem-1024');
-  const deadline = BigInt((await provider.getBlock('latest')).timestamp) + 600n;
-  async function submit(nonce, action) {
-    const preimage = getBytes(await directory.signingMessage(nonce, deadline, action));
-    const signature = sign(null, preimage, authority.privateKey);
-    const receipt = await (await directory.execute(nonce, deadline, action, signature, gas)).wait();
-    assert.equal(receipt.status, 1);
-    return receipt;
+  async function configuration() {
+    return [profile.target, await profile.profileId(), keccak256(await provider.getCode(profile.target)),
+      keyReceipt.contractAddress, keccak256(code), hexlify(randomBytes(32))];
   }
+  if (escrowFlow) {
+    await demoEscrow({
+      provider, gas, mode, authority: authority.privateKey,
+      deployEscrow: async (...terms) => deploy(escrowFile, 'PQEscrow', ...await configuration(), ...terms)
+    });
+  } else {
+    const directory = (await deploy(dirFile, 'KEMKeyDirectory', ...await configuration())).connect(relayer);
 
-  await assert.rejects(activeRecord(provider, directory), /No active/);
-  const registered = await submit(0n, record(KEM_SUITE, keccak256(raw(first)), deadline));
-  const context = await activeRecord(provider, directory);
-  assert.equal(context.version, 1n);
-  const payload = Buffer.from('A synthetic message, encrypted entirely off-chain.');
-  assert.throws(() => seal(context, raw(next), payload), /commitment/);
-  const wire = seal(context, raw(first), payload);
-  assert.deepEqual(open(await activeRecord(provider, directory), first.privateKey, wire), payload);
+    const raw = pair => Buffer.from(pair.publicKey.export({ format: 'raw-public' }));
+    const record = (suite, commitment, expiry) =>
+      abi.encode(['bytes32', 'bytes32', 'uint64'], [suite, commitment, expiry]);
+    const first = generateKeyPairSync('ml-kem-1024');
+    const next = generateKeyPairSync('ml-kem-1024');
+    const deadline = BigInt((await provider.getBlock('latest')).timestamp) + 600n;
+    async function submit(nonce, action) {
+      const preimage = getBytes(await directory.signingMessage(nonce, deadline, action));
+      const signature = sign(null, preimage, authority.privateKey);
+      const receipt = await (await directory.execute(nonce, deadline, action, signature, gas)).wait();
+      assert.equal(receipt.status, 1);
+      return receipt;
+    }
 
-  const rotated = await submit(1n, record(KEM_SUITE, keccak256(raw(next)), deadline));
-  const current = await activeRecord(provider, directory);
-  assert.equal(current.version, 2n);
-  assert.throws(() => seal(current, raw(first), payload), /commitment/);
-  // Isolate context rejection from wrong-key rejection by using the original private key.
-  assert.throws(() => open(current, first.privateKey, wire), /authentication failed/);
-  assert.deepEqual(open(current, next.privateKey, seal(current, raw(next), payload)), payload);
-  const revoked = await submit(2n, record(ZeroHash, ZeroHash, 0n));
-  assert.equal((await directory.activeKey())[0], 3n);
-  await assert.rejects(activeRecord(provider, directory), /No active/);
+    await assert.rejects(activeRecord(provider, directory), /No active/);
+    const registered = await submit(0n, record(KEM_SUITE, keccak256(raw(first)), deadline));
+    const context = await activeRecord(provider, directory);
+    assert.equal(context.version, 1n);
+    const payload = Buffer.from('A synthetic message, encrypted entirely off-chain.');
+    assert.throws(() => seal(context, raw(next), payload), /commitment/);
+    const wire = seal(context, raw(first), payload);
+    assert.deepEqual(open(await activeRecord(provider, directory), first.privateKey, wire), payload);
 
-  console.log(JSON.stringify({
-    authorization: mode, chainId: Number(chainId), evm: 'unmodified Anvil Osaka',
-    versions: [1, 2, 3], payloadBytes: payload.length, offChainEnvelopeBytes: wire.length,
-    gas: { publish: Number(registered.gasUsed), rotate: Number(rotated.gasUsed), revoke: Number(revoked.gasUsed) },
-    checks: ['recipient decrypted', 'substituted key rejected', 'stale envelope rejected under current record',
-      'new recipient key decrypted', 'revoked record unavailable']
-  }, null, 2));
+    const rotated = await submit(1n, record(KEM_SUITE, keccak256(raw(next)), deadline));
+    const current = await activeRecord(provider, directory);
+    assert.equal(current.version, 2n);
+    assert.throws(() => seal(current, raw(first), payload), /commitment/);
+    // Isolate context rejection from wrong-key rejection by using the original private key.
+    assert.throws(() => open(current, first.privateKey, wire), /authentication failed/);
+    assert.deepEqual(open(current, next.privateKey, seal(current, raw(next), payload)), payload);
+    const revoked = await submit(2n, record(ZeroHash, ZeroHash, 0n));
+    assert.equal((await directory.activeKey())[0], 3n);
+    await assert.rejects(activeRecord(provider, directory), /No active/);
+
+    console.log(JSON.stringify({
+      authorization: mode, chainId: Number(chainId), evm: 'unmodified Anvil Osaka',
+      versions: [1, 2, 3], payloadBytes: payload.length, offChainEnvelopeBytes: wire.length,
+      gas: { publish: Number(registered.gasUsed), rotate: Number(rotated.gasUsed), revoke: Number(revoked.gasUsed) },
+      checks: ['recipient decrypted', 'substituted key rejected', 'stale envelope rejected under current record',
+        'new recipient key decrypted', 'revoked record unavailable']
+    }, null, 2));
+  }
 } finally {
   provider.destroy();
   if (node.exitCode === null) node.kill();
