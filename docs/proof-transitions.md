@@ -49,3 +49,5 @@ out of scope. Compare against BN254 on equivalent public inputs and properties:
 execution and publication gas, proof bytes, prover time, setup and security
 assumptions. Do not compare the public Merkle witness with a private proof and
 call that a like-for-like win. See the [Ethereum Foundation BN254 warning](https://blog.ethereum.org/en/2026/12/06/bn254-security-warning).
+
+See the [native private proof benchmark](private-counter-proof.md) for the same transition with the counter value and path hidden from the verifier.
