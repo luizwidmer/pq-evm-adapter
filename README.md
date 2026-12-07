@@ -8,6 +8,8 @@ A separate [key-establishment prototype](docs/key-establishment.md) uses the EVM
 
 A [curve-free proof prototype](docs/proof-transitions.md) checks a public Merkle state transition independently of the signing profile.
 
+See [canonical calldata packing](docs/calldata-packing.md) and the [EVM repricing study](docs/evm-repricing-study.md) for the no-new-opcode path.
+
 ## Run on Windows
 
 Requires Node 26 and Python 3. On Windows x64:

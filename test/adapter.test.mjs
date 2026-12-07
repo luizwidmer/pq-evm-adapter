@@ -18,7 +18,7 @@ let compiled;
 function compile() {
   if (compiled) return compiled;
   const entries = ['contracts/PQAdapter.sol', 'contracts/PQAdapter87.sol',
-    'contracts/framework/PQFramework.sol', 'contracts/framework/KEMKeyDirectory.sol', 'contracts/framework/ProofCounterService.sol', 'contracts/framework/MLDSAProfiles.sol',
+    'contracts/framework/PackedCounterService.sol', 'contracts/framework/PQFramework.sol', 'contracts/framework/KEMKeyDirectory.sol', 'contracts/framework/ProofCounterService.sol', 'contracts/framework/MLDSAProfiles.sol',
     'contracts/framework/SLHDSASHA2_128sProfile.sol', 'vendor/glaux/src/GlauxSlhVerifier.sol', 'contracts/framework/MLDSA87RegisteredProfile.sol', 'vendor/skale/src/MLDSAKeyFactory.sol',
     'vendor/skale/src/MLDSA.sol', 'vendor/skale/src/IMLDSAVerifier.sol', ...readdirSync(new URL(artifactPath, root))
     .filter(name => name.endsWith('.sol')).map(name => artifactPath + name)];
@@ -69,12 +69,12 @@ async function freePort() {
   return port;
 }
 
-async function localEvm(t) {
+async function localEvm(t, wantsSteps = false) {
   const port = await freePort();
   const exe = new URL('node_modules/@foundry-rs/anvil-win32-amd64/bin/anvil.exe', root);
   const proc = spawn(fileURLToPath(exe), [
     '--host', '127.0.0.1', '--port', String(port), '--chain-id', String(localChain),
-    '--hardfork', 'osaka', '--silent'
+    '--hardfork', 'osaka', '--silent', ...((wantsSteps && process.env.PQ_OPCODE_CENSUS === '1') ? ['--steps-tracing'] : [])
   ], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
   let failure;
   let stderr = '';
@@ -91,6 +91,35 @@ async function localEvm(t) {
   }
   assert.equal(Number(chain), localChain, stderr || connectionError?.message);
   return provider;
+}
+
+
+// Optional local opcode census. Count instructions; do not sum nested CALL gas costs.
+async function opcodeCensus(t, provider, receipt, profile) {
+  if (process.env.PQ_OPCODE_CENSUS !== '1') return;
+  const trace = await provider.send('debug_traceTransaction', [receipt.hash, {
+    disableStorage: true, disableStack: true, enableMemory: false, enableReturnData: false
+  }]);
+  assert.equal(trace.failed, false);
+  assert(trace.structLogs.length > 100);
+  const groups = {
+    divmod: ['DIV','SDIV','MOD','SMOD'],
+    modwide: ['ADDMOD','MULMOD'],
+    bitwise: ['AND','OR','XOR','NOT','SHL','SHR','SAR','BYTE'],
+    memory: ['MLOAD','MSTORE','MSTORE8'],
+    keccak: ['KECCAK256','SHA3'],
+    staticcall: ['STATICCALL'],
+    calldata: ['CALLDATALOAD','CALLDATASIZE','CALLDATACOPY']
+  };
+  const count = Object.create(null);
+  for (const {op} of trace.structLogs) count[op] = (count[op] ?? 0) + 1;
+  const byGroup = Object.fromEntries(Object.entries(groups)
+    .map(([name,ops]) => [name,ops.reduce((n,op) => n + (count[op] ?? 0), 0)]));
+  const arithmetic = Object.fromEntries([...groups.divmod,...groups.modwide].map(op => [op,count[op] ?? 0]));
+  t.diagnostic('opcode-census ' + JSON.stringify({
+    profile, steps: trace.structLogs.length, gasUsed: Number(receipt.gasUsed), byGroup, arithmetic,
+    illustrativeSavings: byGroup.divmod + 2 * byGroup.modwide
+  }));
 }
 
 test('ML-DSA-44 verifier and signed guest instructions run directly in the EVM', { timeout: 120000 }, async (t) => {
@@ -362,6 +391,7 @@ test('registered ML-DSA-87 is fail-closed and keeps verification in Solidity', {
   const optReceipt = await (await registered.connect(other).execute(0, deadline, action, sig, cap)).wait();
   assert.equal(rawReceipt.status, 1);
   assert.equal(optReceipt.status, 1);
+  await opcodeCensus(t, provider, optReceipt, 'registered-ml-dsa-87');
   assert.equal(await raw.value(), 7n);
   assert.equal(await registered.value(), 7n);
   assert.equal(await registered.nonce(), 1n);
@@ -391,7 +421,7 @@ test('registered ML-DSA-87 is fail-closed and keeps verification in Solidity', {
 
 test('hash-based SLH-DSA and ML-DSA-44 authorize the same workload', {timeout: 120000}, async (t) => {
   const contracts = compile();
-  const provider = await localEvm(t);
+  const provider = await localEvm(t, true);
   const owner = await provider.getSigner(0);
   const relayer = await provider.getSigner(1);
   const gas = {gasLimit: 16_777_216n};
@@ -450,6 +480,7 @@ test('hash-based SLH-DSA and ML-DSA-44 authorize the same workload', {timeout: 1
       assert.equal(receipt.status, 1);
       await assert.rejects(service.execute.staticCall(nonce, deadline, action, sig, gas),
         e => e.revert?.name === 'InvalidNonce');
+      if (nonce === 0) await opcodeCensus(t, provider, receipt, algorithm);
       return [receipt.gasUsed, getBytes(tx.data).length];
     };
     const add = await execute(0, single);
@@ -596,4 +627,65 @@ test('signed transitions can use a curve-free public proof on the existing EVM',
     e => e.revert?.name === 'InvalidTransition');
   t.diagnostic('Hash-only proof update including SLH authorization: ' + receipt.gasUsed +
     ' gas; ' + getBytes(tx.data).length + ' calldata bytes (256-byte witness)');
+});
+
+test('canonical packed actions retain the existing counter range and authorization', {timeout: 120000}, async (t) => {
+  const cs = compile();
+  const provider = await localEvm(t);
+  const owner = await provider.getSigner(0);
+  const relayer = await provider.getSigner(1);
+  const gas = {gasLimit: 16_777_216n};
+  const deploy = async (file, name, ...args) => {
+    const a = cs[file][name];
+    return (await new ContractFactory(a.abi, '0x' + a.evm.bytecode.object, owner)
+      .deploy(...args, gas)).waitForDeployment();
+  };
+  const signer = generateKeyPairSync('ml-dsa-44');
+  const keyData = keyBlobFor(signer.publicKey);
+  const keyBlob = await deployRuntime(owner, keyData);
+  const shake = await deployRuntime(owner, read('vendor/fireblocks/helpers/f1600_170.hex'));
+  const underlying = await deploy(artifactPath + 'MLDSA44Verifier.sol', 'MLDSA44Verifier', shake);
+  const profile = await deploy('contracts/framework/MLDSAProfiles.sol', 'MLDSA44ExpandedProfile', underlying.target);
+  const args = [profile.target, await profile.profileId(), keccak256(await provider.getCode(profile.target)),
+    keyBlob, keccak256(keyData)];
+  const salt = hexlify(randomBytes(32));
+  const normal = (await deploy('contracts/framework/PQFramework.sol', 'CounterService', ...args, salt)).connect(relayer);
+  const packed = (await deploy('contracts/framework/PackedCounterService.sol', 'PackedCounterService', ...args, salt)).connect(relayer);
+  const expiry = BigInt((await provider.getBlock('latest')).timestamp) + 600n;
+  const word = (op,v) => AbiCoder.defaultAbiCoder().encode(['uint256','uint256'],[op,v]).slice(2);
+  const pack = (op,v) => {
+    let hex = BigInt(v).toString(16);
+    if (hex.length % 2) hex = '0' + hex;
+    return op.toString(16).padStart(2,'0') + (hex.length/2).toString(16).padStart(2,'0') + hex;
+  };
+  const classicalBytes = '0x' + (word(1,7) + word(2,3)).repeat(4);
+  const packedBytes = '0x' + (pack(1,7) + pack(2,3)).repeat(4);
+  const signFor = async (service, nonce, action) =>
+    sign(null, getBytes(await service.signingMessage(nonce,expiry,action)), signer.privateKey);
+  for (const rejected of ['0x','0x0100ff','0x01020007','0x0102ff','0x030107','0x01010700']) {
+    await assert.rejects(packed.execute.staticCall(0,expiry,rejected,await signFor(packed,0,rejected),gas),
+      e => e.revert?.name === 'InvalidInstruction');
+  }
+  await assert.rejects(packed.execute.staticCall(0,expiry,packedBytes,await signFor(normal,0,packedBytes),gas),
+    e => e.revert?.name === 'InvalidSignature');
+  assert.equal(await packed.nonce(), 0n);
+  const send = async (c, n, payload) => {
+    const tx = await c.execute(n,expiry,payload,await signFor(c,n,payload),gas);
+    const r = await tx.wait();
+    assert.equal(r.status, 1);
+    return [getBytes(tx.data).length, r.gasUsed];
+  };
+  const full = await send(normal,0,classicalBytes);
+  const compact = await send(packed,0,packedBytes);
+  assert.equal(await normal.value(),16n);
+  assert.equal(await packed.value(),16n);
+  assert.equal(full[0]-compact[0],480);
+  const big = (1n << 256n) - 17n;
+  await send(packed,1,'0x' + pack(1,big));
+  assert.equal(await packed.value(),(1n << 256n) - 1n);
+  const overflow = '0x' + pack(1,1);
+  await assert.rejects(packed.execute.staticCall(2,expiry,overflow,await signFor(packed,2,overflow),gas),
+    e => e.revert?.name === 'InvalidInstruction');
+  assert.equal(await packed.nonce(),2n);
+  t.diagnostic('8 actions ABI vs packed (calldata bytes / gas): ' + full.join('/') + ' vs ' + compact.join('/'));
 });
