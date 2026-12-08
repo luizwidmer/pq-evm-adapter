@@ -44,7 +44,24 @@ function compile(variant, target) {
     const upstream = input.sources['vendor/skale/src/MLDSA.sol'];
     upstream.content = specializeMLDSA(upstream.content.replaceAll('\r\n', '\n'), variant);
   }
-  const result = JSON.parse(solc.compile(JSON.stringify(input)));
+  const inputJson = JSON.stringify(input);
+  let output;
+  if (process.env.PQ_SOLC_BIN) {
+    const child = spawnSync(process.env.PQ_SOLC_BIN, ['--standard-json'],
+      {input:inputJson, encoding:'utf8', windowsHide:true, maxBuffer:32*1024*1024});
+    assert.equal(child.status, 0, child.stderr || child.error?.message || child.signal || 'native solc failed');
+    output = child.stdout;
+  } else if (process.env.PQ_SWAR_HINT === '1') {
+    // Isolate solc-js invocations on Windows. Long in-process sweeps can fault in WASM.
+    const child = spawnSync(process.execPath, ['--liftoff-only', '-e',
+      "const fs=require('node:fs'); const solc=require('solc'); process.stdout.write(solc.compile(fs.readFileSync(0,'utf8')));"],
+      {input:inputJson, encoding:'utf8', windowsHide:true, maxBuffer:32*1024*1024});
+    assert.equal(child.status, 0, child.stderr || child.error?.message || child.signal || 'isolated solc failed');
+    output = child.stdout;
+  } else {
+    output = solc.compile(inputJson);
+  }
+  const result = JSON.parse(output);
   assert.equal((result.errors ?? []).filter(e => e.severity === 'error').map(e => e.formattedMessage).join('\n'), '');
   if (variant) return result.contracts;
   return (compiled = result.contracts);
@@ -937,7 +954,9 @@ if (process.env.PQ_OPTIMIZATION_LOOPS === '1') {
       const stock = await provider.send('eth_getCode', [factory.target, 'latest']);
       const fused = process.env.PQ_FUSED_MATRIX === '1';
       const post = process.env.PQ_POST_TRANSFORM === '1';
-      const modes = post ? ['stock', 'fused-row4', 'fused-row4-post-hint', 'fused-row4-post-ntt', 'fused-row4-post-both',
+      const swar = process.env.PQ_SWAR_HINT === '1';
+      const modes = swar ? ['stock', 'fused-row4-post-both', 'fused-row8-post-both', 'fused-row4-post-both-swar-hint', 'fused-row8-post-both-swar-hint']
+        : post ? ['stock', 'fused-row4', 'fused-row4-post-hint', 'fused-row4-post-ntt', 'fused-row4-post-both',
         'fused-row8', 'fused-row8-post-hint', 'fused-row8-post-ntt', 'fused-row8-post-both']
         : fused ? ['stock', 'packed-pair4-t4', 'fused-row2', 'fused-row4', 'fused-row8']
         : ['stock', 'packed-matrix4', 'packed-matrix8', 'packed-pair4', 'packed-pair4-t4'];
@@ -951,6 +970,23 @@ if (process.env.PQ_OPTIMIZATION_LOOPS === '1') {
         assert(sizes[mode] <= 24_576, mode + ' exceeds runtime code limit');
       }
       t.diagnostic('optimization runtime bytes ' + JSON.stringify(sizes));
+      if (swar) {
+        const message = getBytes(keccak256('0x6508'));
+        const {publicKey, privateKey} = generateKeyPairSync('ml-dsa-65');
+        const pk = publicKey.export({format:'raw-public'});
+        const ph = keccak256(pk);
+        const signature = sign(null, message, privateKey);
+        for (const mode of modes.filter(mode => mode.endsWith('-swar-hint'))) {
+          const a = compile(mode, factoryFile)[factoryFile][factoryName];
+          const deployed = await (await new ContractFactory(a.abi,'0x'+a.evm.bytecode.object,deployer)
+            .deploy(gas)).waitForDeployment();
+          assert.equal(await provider.getCode(deployed.target), code[mode]);
+          await (await deployed.registerT(1,pk,gas)).wait();
+          await (await deployed.registerAPart(1,pk,0,gas)).wait();
+          assert.equal(await deployed.verify(1,ph,message,signature,gas),true);
+          assert.equal(await deployed.verify(1,ph,keccak256('0x6509'),signature,gas),false);
+        }
+      }
 
       const one = AbiCoder.defaultAbiCoder().encode(['uint256', 'uint256'], [1,7]);
       const batch = '0x' + one.slice(2).repeat(8);
@@ -1005,7 +1041,14 @@ if (process.env.PQ_OPTIMIZATION_LOOPS === '1') {
                     e => e.revert?.name === 'InvalidSignature');
                 }
               }
-              const receipt = await (await service.execute(...args, gas)).wait();
+              const tx = await service.execute(...args, swar ? { ...gas, gasPrice: 2_000_000_000n } : gas);
+              if (swar) {
+                const raw = await provider.send('eth_getRawTransactionByHash', [tx.hash]);
+                assert(typeof raw === 'string');
+                if (mode === 'stock') signed[index].raw = raw;
+                assert.equal(raw, signed[index].raw);
+              }
+              const receipt = await tx.wait();
               assert.equal(receipt.status, 1);
               assert.equal(BigInt(await provider.send('eth_getStorageAt', [service.target, '0x0', 'latest'])), nonce + 1n);
               assert.equal(BigInt(await provider.send('eth_getStorageAt', [service.target, '0x1', 'latest'])), expected);
@@ -1020,7 +1063,8 @@ if (process.env.PQ_OPTIMIZATION_LOOPS === '1') {
             assert.equal(await provider.send('evm_revert', [snapshot]), true);
           }
         }
-        const comparisons = post
+        const comparisons = swar ? modes.filter(mode => receipts[mode] && mode.endsWith('-swar-hint')).map(mode => [mode, 'fused-row8-post-both'])
+          : post
           ? modes.filter(mode => mode.includes('-post-')).map(mode => [mode, mode.split('-post-')[0]])
           : modes.slice(1).map((mode, i) => [mode, modes[i]]);
         const savings = Object.fromEntries(comparisons.map(([mode, prior]) => {
@@ -1030,7 +1074,7 @@ if (process.env.PQ_OPTIMIZATION_LOOPS === '1') {
           }
           return [mode, receipts[prior].map((gas, i) => gas - receipts[mode][i])];
         }));
-        if (post) {
+        if (post && !swar) {
           for (const width of [4, 8]) {
             const prefix = 'fused-row' + width + '-post-';
             for (const index of [0, 1]) {

@@ -7,6 +7,42 @@ export function specializeMLDSA(source, mode) {
     assert.equal(source.split(from).length, 2, 'Upstream source changed: ' + from.slice(0, 80));
     source = source.replace(from, to);
   }
+  const swar = /^(fused-row[48]-post-both)-swar-hint$/.exec(mode);
+  if (swar) {
+    source = specializeMLDSA(source, swar[1]);
+    const from = source.indexOf('    function _useHintPack65(');
+    const to = source.indexOf('\n    }', from) + '\n    }'.length;
+    assert(from >= 0 && to > from);
+    return source.slice(0,from) + `    function _useHintPack65(uint256 w, uint256 hintBits, uint256 out) private pure {
+        assembly ("memory-safe") {
+            function four(r, h) -> bytes2be {
+                // All four canonical residues are < 2^23 and enter in disjoint 64-bit lanes.
+                let hi := and(shr(19, r), 0xf000000000000000f000000000000000f000000000000000f)
+                let u := add(and(r, 0x7ffff000000000007ffff000000000007ffff000000000007ffff), shl(9, hi))
+                let guard := 0x200000000000000020000000000000002000000000000000200000
+                let corr := shr(21, and(add(u, 0x180200000000000018020000000000001802000000000000180200), guard))
+                let lo := sub(u, mul(corr, 523776))
+                let roundUp := shr(21, and(add(lo, 0x1c00ff00000000001c00ff00000000001c00ff00000000001c00ff), guard))
+                let positive := sub(shr(21, and(add(lo, 0x1fffff00000000001fffff00000000001fffff00000000001fffff), guard)), roundUp)
+                let hints := and(mul(and(h, 15), 0x200000000000000040000000000000008000000000000001), 0x1000000000000000100000000000000010000000000000001)
+                let n := and(add(add(add(hi, corr), roundUp), add(mul(hints, 15), shl(1, and(hints, positive)))), 0xf000000000000000f000000000000000f000000000000000f)
+                bytes2be := and(65535, shr(192, mul(n, 0x100000000000000100000000000000000010000000000000010)))
+            }
+            let outEnd := add(out, 128)
+            for {} lt(out, outEnd) { out := add(out, 32) } {
+                let word := 0
+                for { let end := add(w, 2048) } lt(w, end) { w := add(w, 128) } {
+                    let a := or(or(mload(w), shl(64, mload(add(w, 32)))),
+                                or(shl(128, mload(add(w, 64))), shl(192, mload(add(w, 96)))))
+                    word := or(shl(16, word), four(a, hintBits))
+                    hintBits := shr(4, hintBits)
+                }
+                mstore(out, word)
+            }
+        }
+    }` + source.slice(to);
+  }
+
   const variant = /^(fused-row[48])-(post-hint|post-ntt|post-both)$/.exec(mode);
   if (variant) {
     const [, base, part] = variant;
