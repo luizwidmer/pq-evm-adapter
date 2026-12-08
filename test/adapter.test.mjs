@@ -14,7 +14,11 @@ import { anvilBin } from '../scripts/anvil-bin.mjs';
 import { specializeMLDSA, stages } from '../research/mldsa-hotspots.mjs';
 
 const root = new URL('../', import.meta.url);
+const packedInverse = process.env.PQ_PACKED_INVERSE === '1';
 const frozenSwar = process.env.PQ_FROZEN_SWAR;
+if (packedInverse && frozenSwar === 'capture') {
+  throw new Error('Use verify, not capture, when extending the frozen SWAR replay');
+}
 if (frozenSwar && (!['capture', 'verify'].includes(frozenSwar) ||
   process.env.PQ_OPTIMIZATION_LOOPS !== '1' || process.env.PQ_SWAR_HINT !== '1')) {
   throw new Error('PQ_FROZEN_SWAR=capture|verify requires PQ_OPTIMIZATION_LOOPS=1 and PQ_SWAR_HINT=1');
@@ -970,6 +974,10 @@ if (process.env.PQ_OPTIMIZATION_LOOPS === '1') {
         'fused-row8', 'fused-row8-post-hint', 'fused-row8-post-ntt', 'fused-row8-post-both']
         : fused ? ['stock', 'packed-pair4-t4', 'fused-row2', 'fused-row4', 'fused-row8']
         : ['stock', 'packed-matrix4', 'packed-matrix8', 'packed-pair4', 'packed-pair4-t4'];
+      if (packedInverse) {
+        assert(swar);
+        modes.push('fused-row4-post-both-swar-hint-packed-inverse');
+      }
       const code = { stock };
       const sizes = {};
       for (const mode of modes) {
@@ -977,7 +985,7 @@ if (process.env.PQ_OPTIMIZATION_LOOPS === '1') {
           code[mode] = '0x' + compile(mode, factoryFile)[factoryFile][factoryName].evm.deployedBytecode.object;
         }
         sizes[mode] = getBytes(code[mode]).length;
-        assert(sizes[mode] <= 24_576, mode + ' exceeds runtime code limit');
+        assert(sizes[mode] <= 24_576, mode + ' exceeds runtime code limit: ' + sizes[mode]);
       }
       t.diagnostic('optimization runtime bytes ' + JSON.stringify(sizes));
       if (swar) {
@@ -986,7 +994,9 @@ if (process.env.PQ_OPTIMIZATION_LOOPS === '1') {
         const pk = publicKey.export({format:'raw-public'});
         const ph = keccak256(pk);
         const signature = sign(null, message, privateKey);
-        for (const mode of modes.filter(mode => mode.endsWith('-swar-hint'))) {
+        for (const mode of modes.filter(mode => mode.endsWith('-swar-hint') || mode.endsWith('-packed-inverse'))) {
+          const candidate = mode.endsWith('-packed-inverse');
+          const snapshot = candidate ? await provider.send('evm_snapshot', []) : null;
           const a = compile(mode, factoryFile)[factoryFile][factoryName];
           const deployed = await (await new ContractFactory(a.abi,'0x'+a.evm.bytecode.object,deployer)
             .deploy(gas)).waitForDeployment();
@@ -995,6 +1005,16 @@ if (process.env.PQ_OPTIMIZATION_LOOPS === '1') {
           await (await deployed.registerAPart(1,pk,0,gas)).wait();
           assert.equal(await deployed.verify(1,ph,message,signature,gas),true);
           assert.equal(await deployed.verify(1,ph,keccak256('0x6509'),signature,gas),false);
+          if (candidate) {
+            const dsa44 = generateKeyPairSync('ml-dsa-44');
+            const pk44 = dsa44.publicKey.export({ format:'raw-public' });
+            const sig44 = sign(null, message, dsa44.privateKey);
+            await (await deployed.registerT(0,pk44,gas)).wait();
+            await (await deployed.registerAPart(0,pk44,0,gas)).wait();
+            assert.equal(await deployed.verify(0,keccak256(pk44),message,sig44,gas),true);
+            assert.equal(await deployed.verify(0,keccak256(pk44),keccak256('0x6509'),sig44,gas),false);
+            assert.equal(await provider.send('evm_revert', [snapshot]), true);
+          }
         }
       }
 
@@ -1102,6 +1122,12 @@ if (process.env.PQ_OPTIMIZATION_LOOPS === '1') {
           }
           return [mode, receipts[prior].map((gas, i) => gas - receipts[mode][i])];
         }));
+        if (packedInverse) {
+          for (const index of [0, 1]) {
+            assert(receipts['fused-row4-post-both-swar-hint-packed-inverse'][index] <
+              receipts['fused-row4-post-both-swar-hint'][index], 'packed inverse must improve width-four gas');
+          }
+        }
         if (post && !swar) {
           for (const width of [4, 8]) {
             const prefix = 'fused-row' + width + '-post-';
@@ -1131,7 +1157,15 @@ if (process.env.PQ_OPTIMIZATION_LOOPS === '1') {
             }),
             receipts,
           };
-          if (fixture) assert.deepEqual(replay, fixture);
+          if (fixture) {
+            if (packedInverse) {
+              const name = 'fused-row4-post-both-swar-hint-packed-inverse';
+              t.diagnostic('packed inverse ' + JSON.stringify({ runtime: replay.runtime[name], gas: replay.receipts[name] }));
+              delete replay.runtime[name];
+              delete replay.receipts[name];
+            }
+            assert.deepEqual(replay, fixture);
+          }
           else writeFileSync(new URL(frozenPath, root), JSON.stringify(replay, null, 2) + '\n', { flag: 'wx' });
           t.diagnostic('frozen signed replay ' + frozenSwar + ' completed');
         }
@@ -1230,7 +1264,7 @@ if (process.env.PQ_POST_CORPUS === '1') {
       {dsa:65,set:1,parts:1,pk:1952,sig:3309,blob:'fa871a3c8c76b0cf871879243ad34fa2cbd79000',
         ids:[140,141,143,144,148,149,161]},
       {dsa:87,set:2,parts:2,pk:2592,sig:4627,blob:'a36d36421cf441440624446d2b8419646609b077',
-        ids:[153,155,157,158,161,162,174]},
+        ids:[153,155,157,158,161,162,174,240]},
     ];
     const corpora = await Promise.all(specs.map(async spec => {
       const url = 'https://raw.githubusercontent.com/C2SP/wycheproof/' + revision +
@@ -1244,7 +1278,7 @@ if (process.env.PQ_POST_CORPUS === '1') {
       const rows = fixture.testGroups.flatMap(group => group.tests.filter(c => spec.ids.includes(c.tcId))
         .map(c => ({...c, publicKey:group.publicKey})));
       assert.deepEqual(rows.map(c => c.tcId).sort((a,b) => a-b), spec.ids);
-      assert.equal(new Set(rows.map(c => c.publicKey)).size, 2);
+      assert.equal(new Set(rows.map(c => c.publicKey)).size, spec.dsa === 87 ? 3 : 2);
       return rows;
     }));
     const provider = await localEvm(t);
@@ -1253,7 +1287,8 @@ if (process.env.PQ_POST_CORPUS === '1') {
     const f = 'vendor/skale/src/MLDSAKeyFactory.sol';
     const name = 'MLDSAKeyFactory';
     const base = compile()[f][name];
-    const opt = compile('fused-row8-post-both',f)[f][name];
+    const variant = packedInverse ? 'fused-row4-post-both-swar-hint-packed-inverse' : 'fused-row8-post-both';
+    const opt = compile(variant,f)[f][name];
     const factory = await (await new ContractFactory(base.abi, '0x' + base.evm.bytecode.object, deployer)
       .deploy(cap)).waitForDeployment();
     const stockCode = await provider.getCode(factory.target);
@@ -1272,10 +1307,10 @@ if (process.env.PQ_POST_CORPUS === '1') {
         }
         assert.equal(await factory.isRegistered(spec.set, ph), true);
       }
-      for (const [kind,code] of [['stock',stockCode],['combined',optCode]]) {
+      for (const [kind,code] of [['stock',stockCode],[variant,optCode]]) {
         const snapshot = await provider.send('evm_snapshot',[]);
         try {
-          if (kind === 'combined') await provider.send('anvil_setCode',[factory.target,code]);
+          if (kind !== 'stock') await provider.send('anvil_setCode',[factory.target,code]);
           assert.equal(await provider.send('eth_getCode',[factory.target,'latest']),code);
           for (const c of rows) {
             assert.equal(c.result,'valid');
@@ -1291,7 +1326,7 @@ if (process.env.PQ_POST_CORPUS === '1') {
         }
       }
       t.diagnostic('Wycheproof ML-DSA-'+spec.dsa+': '+rows.length+
-        ' positives and '+rows.length+' changed messages matched on stock and combined, two cached keys');
+        ' positives and '+rows.length+' changed messages matched on stock and '+variant+' ('+keys.length+' cached keys)');
     }
   });
 }

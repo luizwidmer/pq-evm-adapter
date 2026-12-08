@@ -7,6 +7,117 @@ export function specializeMLDSA(source, mode) {
     assert.equal(source.split(from).length, 2, 'Upstream source changed: ' + from.slice(0, 80));
     source = source.replace(from, to);
   }
+  if (mode === 'fused-row4-post-both-swar-hint-packed-inverse') {
+    source = specializeMLDSA(source, 'fused-row4-post-both-swar-hint');
+    const i = source.indexOf('            invNtt(acc, zp);', source.indexOf('function _finishRows('));
+    const j = source.indexOf('\n        }', i);
+    assert(i >= 0 && j > i);
+    source = source.slice(0, i) + `            uint256 dest = w1Out + i * w1PolyBytes;
+            _invNttPackedBridge(acc, zp);
+            if (w1Nibbles) {
+                _useHintPack65(acc, hints[i], dest);
+            } else {
+                assembly ("memory-safe") {
+                    for { let wordIndex := 64 } gt(wordIndex, 0) {} {
+                        wordIndex := sub(wordIndex, 1)
+                        let x := mload(add(acc, shl(5, wordIndex)))
+                        let d := add(acc, shl(7, wordIndex))
+                        mstore(d, and(x, 0xffffffffffffffff))
+                        mstore(add(d, 32), and(shr(64, x), 0xffffffffffffffff))
+                        mstore(add(d, 64), and(shr(128, x), 0xffffffffffffffff))
+                        mstore(add(d, 96), shr(192, x))
+                    }
+                }
+                useHintPack(false, acc, hints[i], dest);
+            }` + source.slice(j);
+    replaceOnce(`                for { let end := add(w, 2048) } lt(w, end) { w := add(w, 128) } {
+                    let a := or(or(mload(w), shl(64, mload(add(w, 32)))),
+                                or(shl(128, mload(add(w, 64))), shl(192, mload(add(w, 96)))))
+                    word := or(shl(16, word), four(a, hintBits))`, `                for { let end := add(w, 512) } lt(w, end) { w := add(w, 32) } {
+                    word := or(shl(16, word), four(mload(w), hintBits))`);
+    replaceOnce('    function invNtt(', `    // Experimental canonical scalar input, canonical packed output. Reuse the
+    // existing 32-bit twiddle table; lanes follow the radix-4 scalar order.
+    function _invNttPackedBridge(uint256 p, uint256 zp) private pure {
+        assembly ("memory-safe") {
+            function red(w) -> r {
+                // Fireblocks two-step lane-local Barrett. Products are <128q^2.
+                let mask := 0x7fffffff000000007fffffff000000007fffffff000000007fffffff
+                r := sub(w, mul(and(shr(33, mul(w, 1025)), mask), Q))
+                r := sub(r, mul(and(shr(23, r), mask), Q))
+            }
+            let end := add(p, 2048)
+            // First merged pair consumes canonical scalar coefficients. The
+            // sum-sum lane is reduced so every output lane starts below 2q.
+            {
+                let z12 := add(zp, 1020)
+                let z3 := add(zp, 508)
+                let s := p
+                for { let d := p } lt(d, end) { d := add(d, 32) s := add(s, 128) z12 := sub(z12, 8) z3 := sub(z3, 4) } {
+                    let a0 := mload(s)
+                    let a1 := mload(add(s, 32))
+                    let a2 := mload(add(s, 64))
+                    let a3 := mload(add(s, 96))
+                    let d0 := mulmod(shr(224, mload(z12)), sub(add(a1, Q), a0), Q)
+                    let d1 := mulmod(shr(224, mload(sub(z12, 4))), sub(add(a3, Q), a2), Q)
+                    let s0 := add(a0, a1)
+                    let s1 := add(a2, a3)
+                    let z := shr(224, mload(z3))
+                    let x := or(addmod(s0, s1, Q), shl(64, add(d0, d1)))
+                    x := or(x, shl(128, mulmod(z, sub(add(s1, 16760834), s0), Q)))
+                    x := or(x, shl(192, mulmod(z, sub(add(d1, Q), d0), Q)))
+                    mstore(d, x)
+                }
+            }
+            for { let l := 2 } lt(l, 8) { l := add(l, 2) } {
+                let b := shr(l, 128)
+                let h := shl(3, shl(l, 1))
+                let z12 := add(zp, shl(2, sub(shl(1, b), 1)))
+                let z3 := add(zp, shl(2, sub(b, 1)))
+                let bias := mul(shl(sub(l, 1), Q), 0x1000000000000000100000000000000010000000000000001)
+                let f := 1
+                if eq(l, 6) { f := 8347681 }
+                for { let s := p } lt(s, end) { s := add(s, shl(2, h)) z12 := sub(z12, 8) z3 := sub(z3, 4) } {
+                    let z1 := shr(224, mload(z12))
+                    let z2 := shr(224, mload(sub(z12, 4)))
+                    let z := mulmod(shr(224, mload(z3)), f, Q)
+                    for { let j := s } lt(j, add(s, h)) { j := add(j, 32) } {
+                        let p1 := add(j, h)
+                        let p2 := add(p1, h)
+                        let p3 := add(p2, h)
+                        let a0 := mload(j)
+                        let a1 := mload(p1)
+                        let a2 := mload(p2)
+                        let a3 := mload(p3)
+                        let d0 := red(mul(z1, sub(add(a1, bias), a0)))
+                        let d1 := red(mul(z2, sub(add(a3, bias), a2)))
+                        let s0 := add(a0, a1)
+                        let s1 := add(a2, a3)
+                        mstore(p2, red(mul(z, sub(add(s1, shl(1, bias)), s0))))
+                        mstore(p3, red(mul(z, sub(add(d1, shl(1, bias)), d0))))
+                        let out0 := add(s0, s1)
+                        let out1 := add(d0, d1)
+                        if gt(f, 1) {
+                            out0 := red(mul(out0, f))
+                            out1 := red(mul(out1, f))
+                        }
+                        mstore(j, out0)
+                        mstore(p1, out1)
+                    }
+                }
+            }
+            // Barrett leaves [0, 2q), so one lane-local subtraction is enough.
+            let guard := 0x1000000000000000100000000000000010000000000000001000000
+            let bias := sub(guard, 0x7fe00100000000007fe00100000000007fe00100000000007fe001)
+            for { let d := p } lt(d, end) { d := add(d, 32) } {
+                let w := mload(d)
+                mstore(d, sub(w, mul(Q, shr(24, and(add(w, bias), guard)))))
+            }
+        }
+    }
+
+    function invNtt(`);
+    return source;
+  }
   const swar = /^(fused-row[48]-post-both)-swar-hint$/.exec(mode);
   if (swar) {
     source = specializeMLDSA(source, swar[1]);

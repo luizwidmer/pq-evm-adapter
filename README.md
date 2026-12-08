@@ -109,7 +109,9 @@ with one signature. The fused verifier is still opt-in.
 The optional [four-lane hint packer](docs/mldsa-swar-hint.md) reduces the
 same registered ML-DSA-87 ADD to **3.97M gas** and a signed batch of eight
 to **4.16M** on stock Osaka, saving about **130k gas** per transaction.
-The defaults are unchanged.
+The [packed inverse follow-up](docs/mldsa-packed-inverse.md) brings the same
+frozen workload to **3.72M / 3.92M gas** (one ADD / eight ADDs). Both are opt-in;
+the default verifier is unchanged.
 
 The opt-in [post-transform pass](docs/mldsa-post-transform.md) takes the fused
 registered ML-DSA-87 verifier from **4.24M to 4.10M gas** for a signed ADD
