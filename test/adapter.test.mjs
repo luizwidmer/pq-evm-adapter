@@ -14,7 +14,17 @@ import { anvilBin } from '../scripts/anvil-bin.mjs';
 import { specializeMLDSA, stages } from '../research/mldsa-hotspots.mjs';
 
 const root = new URL('../', import.meta.url);
-const read = (p) => readFileSync(new URL(p, root), 'utf8');
+const frozenSwar = process.env.PQ_FROZEN_SWAR;
+if (frozenSwar && (!['capture', 'verify'].includes(frozenSwar) ||
+  process.env.PQ_OPTIMIZATION_LOOPS !== '1' || process.env.PQ_SWAR_HINT !== '1')) {
+  throw new Error('PQ_FROZEN_SWAR=capture|verify requires PQ_OPTIMIZATION_LOOPS=1 and PQ_SWAR_HINT=1');
+}
+const frozenTime = 1_800_000_000;
+const frozenPath = 'test/fixtures/mldsa87-swar-replay.json';
+const read = (p) => {
+  const source = readFileSync(new URL(p, root), 'utf8');
+  return frozenSwar ? source.replaceAll('\r\n', '\n') : source;
+};
 const artifactPath = 'vendor/fireblocks/src/';
 const localChain = 31337;
 
@@ -104,7 +114,7 @@ async function localEvm(t, wantsSteps = false) {
   const port = await freePort();
   const proc = spawn(anvilBin(), [
     '--host', '127.0.0.1', '--port', String(port), '--chain-id', String(localChain),
-    '--hardfork', 'osaka', '--silent', ...((wantsSteps && process.env.PQ_OPCODE_CENSUS === '1') ? ['--steps-tracing'] : [])
+    '--hardfork', 'osaka', '--silent', ...(frozenSwar ? ['--timestamp', String(frozenTime)] : []), ...((wantsSteps && process.env.PQ_OPCODE_CENSUS === '1') ? ['--steps-tracing'] : [])
   ], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
   let failure;
   let stderr = '';
@@ -992,9 +1002,20 @@ if (process.env.PQ_OPTIMIZATION_LOOPS === '1') {
       const batch = '0x' + one.slice(2).repeat(8);
       const salt = keccak256('0x0107');
       const wrongSigner = generateKeyPairSync('ml-dsa-87').privateKey;
-      for (let trial = 0; trial < 3; ++trial) {
-        const {publicKey, privateKey} = generateKeyPairSync('ml-dsa-87');
-        const pk = publicKey.export({format: 'raw-public'});
+      const fixture = frozenSwar === 'verify' ? JSON.parse(read(frozenPath)) : null;
+      if (frozenSwar) {
+        let version = solc.version();
+        if (process.env.PQ_SOLC_BIN) {
+          const cmd = spawnSync(process.env.PQ_SOLC_BIN, ['--version'], { encoding: 'utf8', windowsHide: true });
+          assert.equal(cmd.status, 0, cmd.error?.message ?? cmd.stderr);
+          version = cmd.stdout;
+        }
+        assert.match(version, /0\.8\.30\+commit\.73712a01/, 'frozen benchmark compiler');
+      }
+      for (let trial = 0; trial < (frozenSwar ? 1 : 3); ++trial) {
+        const keys = fixture ? null : generateKeyPairSync('ml-dsa-87');
+        const pk = fixture ? Buffer.from(getBytes(fixture.publicKey)) : keys.publicKey.export({format: 'raw-public'});
+        const privateKey = keys?.privateKey;
         const keyData = '0x00' + pk.toString('hex');
         const keyBlob = await deployRuntime(deployer, keyData);
         for (const registration of [
@@ -1002,7 +1023,7 @@ if (process.env.PQ_OPTIMIZATION_LOOPS === '1') {
           () => factory.registerAPart(2, pk, 1, gas)
         ]) assert.equal((await (await registration()).wait()).status, 1);
 
-        const deadline = BigInt((await provider.getBlock('latest')).timestamp + 600);
+        const deadline = BigInt(frozenSwar ? frozenTime + 86_400 : (await provider.getBlock('latest')).timestamp + 600);
         const receipts = {};
         const signed = [];
         for (const mode of modes) {
@@ -1024,7 +1045,8 @@ if (process.env.PQ_OPTIMIZATION_LOOPS === '1') {
               const message = await service.signingMessage(nonce, deadline, action);
               const expected = index === 0 ? 7n : 63n;
               if (mode === 'stock') {
-                signed[index] = { message, signature: hexlify(sign(null, getBytes(message), privateKey)) };
+                signed[index] = fixture ? { ...fixture.calls[index] }
+                  : { message, signature: hexlify(sign(null, getBytes(message), privateKey)) };
               }
               assert.equal(message, signed[index].message);
               const signature = signed[index].signature;
@@ -1041,7 +1063,12 @@ if (process.env.PQ_OPTIMIZATION_LOOPS === '1') {
                     e => e.revert?.name === 'InvalidSignature');
                 }
               }
+              if (frozenSwar) await provider.send('evm_setNextBlockTimestamp', [frozenTime + 600 + index]);
               const tx = await service.execute(...args, swar ? { ...gas, gasPrice: 2_000_000_000n } : gas);
+              if (frozenSwar && mode === 'stock') {
+                signed[index].service = service.target;
+                signed[index].txHash = tx.hash;
+              }
               if (swar) {
                 const raw = await provider.send('eth_getRawTransactionByHash', [tx.hash]);
                 assert(typeof raw === 'string');
@@ -1050,6 +1077,7 @@ if (process.env.PQ_OPTIMIZATION_LOOPS === '1') {
               }
               const receipt = await tx.wait();
               assert.equal(receipt.status, 1);
+              if (frozenSwar) assert.equal((await provider.getBlock(receipt.blockNumber)).timestamp, frozenTime + 600 + index);
               assert.equal(BigInt(await provider.send('eth_getStorageAt', [service.target, '0x0', 'latest'])), nonce + 1n);
               assert.equal(BigInt(await provider.send('eth_getStorageAt', [service.target, '0x1', 'latest'])), expected);
               assert.equal(receipt.logs.length, 1);
@@ -1084,6 +1112,29 @@ if (process.env.PQ_OPTIMIZATION_LOOPS === '1') {
           }
         }
         t.diagnostic('optimization trial ' + JSON.stringify({trial, receipts, savings}));
+        if (frozenSwar) {
+          const replay = {
+            format: 'mldsa87-registered-osaka-replay-v1',
+            setup: 'stock registration and snapshots with local runtime substitution',
+            compiler: '0.8.30+commit.73712a01',
+            settings: { evmVersion: 'osaka', viaIR: true, optimizerRuns: 10_000 },
+            client: await provider.send('web3_clientVersion', []),
+            chainId: localChain, genesisTimestamp: frozenTime, deadline: Number(deadline),
+            factory: factory.target, keyBlob, relayer: await relayer.getAddress(),
+            publicKey: hexlify(pk), registered: true,
+            runtime: Object.fromEntries(modes.map(mode => [mode, { bytes: sizes[mode], hash: keccak256(code[mode]) }])),
+            calls: signed.map(({ message, signature, service, txHash, data, raw }, index) => {
+              const bytes = getBytes(data), zeroBytes = bytes.filter(byte => byte === 0).length;
+              assert.equal(keccak256(raw), txHash);
+              return { message, signature, service, txHash, calldataHash: keccak256(data),
+                zeroBytes, nonzeroBytes: bytes.length - zeroBytes, timestamp: frozenTime + 600 + index, status: 1 };
+            }),
+            receipts,
+          };
+          if (fixture) assert.deepEqual(replay, fixture);
+          else writeFileSync(new URL(frozenPath, root), JSON.stringify(replay, null, 2) + '\n', { flag: 'wx' });
+          t.diagnostic('frozen signed replay ' + frozenSwar + ' completed');
+        }
       }
     });
 }

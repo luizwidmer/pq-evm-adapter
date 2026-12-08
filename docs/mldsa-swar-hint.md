@@ -37,3 +37,24 @@ under both hint values and 160,000 mixed boundary words. The transaction test
 uses identical serialized transactions, registered state and addresses in
 Anvil snapshots. It compares receipts, state, events and failure cases. It
 also deploys both candidate runtimes normally and checks ML-DSA-65 compatibility.
+
+### Frozen replay
+
+The [synthetic fixture](../test/fixtures/mldsa87-swar-replay.json) pins the
+public key, application signatures, timestamps, runtime and transaction
+hashes, and expected receipts. It contains no private key. Use the bundled
+Anvil 1.7.1 and solc 0.8.30:
+
+```sh
+PQ_OPTIMIZATION_LOOPS=1 PQ_SWAR_HINT=1 PQ_FROZEN_SWAR=verify \
+  node --no-liftoff --test --test-name-pattern='registered ML-DSA-87 optimization sweep' test/adapter.test.mjs
+```
+
+The test rebuilds the public cache, restores its snapshot between variants, and
+checks the entire fixture against freshly mined receipts. The signed
+transactions remain identical across variants. Width 8 with packed hints used
+3,967,477 gas for one ADD and 4,161,080 for a batch of eight on this fixed input.
+This is a stock Osaka execution comparison with local code substitution,
+not a deployment or registration gas comparison. The separate ML-DSA-65
+checks use normal deployments and fresh keys. Omit `PQ_FROZEN_SWAR` for the
+three-key randomized sweep.
