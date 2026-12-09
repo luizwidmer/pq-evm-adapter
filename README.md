@@ -112,6 +112,10 @@ to **4.16M** on stock Osaka, saving about **130k gas** per transaction.
 The [packed inverse follow-up](docs/mldsa-packed-inverse.md) brings the same
 frozen workload to **3.72M / 3.92M gas** (one ADD / eight ADDs). Both are opt-in;
 the default verifier is unchanged.
+In a [separate fresh-deployment test](docs/mldsa-packed-inverse.md#fresh-ml-dsa-87-deployments-and-break-even),
+packed enrollment cost **22.13M gas per key** and paid for itself by the
+**third signed transaction** against the raw stored-key counter on Osaka,
+even when each path paid its own full deployment costs.
 
 The opt-in [post-transform pass](docs/mldsa-post-transform.md) takes the fused
 registered ML-DSA-87 verifier from **4.24M to 4.10M gas** for a signed ADD

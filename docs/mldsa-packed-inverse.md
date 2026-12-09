@@ -28,6 +28,39 @@ valid -87 signatures (including Wycheproof 240) and 15 changed messages.
 The full 16-test suite passed, and the 245,070-gas saving repeated across
 three fresh keys for both workloads.
 
+## Fresh ML-DSA-87 deployments and break-even
+
+The separate lifecycle test deploys the packed factory normally, checks the
+deployed runtime, pins its code hash in the registered profile, and enrolls
+three fresh ML-DSA-87 keys. It never replaces runtime code. The raw and
+registered counters use the same public-key blob and match in state and
+events. Signatures are generated separately because each signs its own
+counter's address. Incomplete enrollment and a changed action are rejected.
+
+| Setup transaction on Osaka | Gas used |
+| --- | ---: |
+| Registered factory (shared) | 5,244,074 |
+| Registered profile (shared) | 313,931 |
+| Raw profile (shared) | 3,225,832 |
+| Public-key blob (same on both paths) | 613,735–613,867 |
+| Counter deployment (raw / registered) | 583,827 / 583,675 |
+| Enrollment, three transactions per key (T / A0 / A1) | ~4.12M / ~9.01M / ~9.01M |
+| Total enrollment per key | 22,131,885–22,133,046 |
+
+| Workload | Raw gas (first call) | Registered gas (first call) | Raw gas (calls 2–5) | Registered gas (calls 2–5) |
+| --- | ---: | ---: | ---: | ---: |
+| One ADD per signature | 12.596M–12.601M | 3.723M–3.725M | 12.562M–12.570M | 3.688M–3.693M |
+| Eight ADDs per signature | 12.826M–12.829M | 3.950M–3.952M | 12.789M–12.794M | 3.914M–3.917M |
+
+**The third signed transaction broke even in all six comparisons**, whether
+the shared factory and profiles already existed or each path paid its own
+full setup. Including setup, the registered path cost 6.71M–6.72M more gas
+after two transactions and saved 2.16M–2.17M by the third. Each comparison
+totals mined receipts for five consecutive transactions at the same batch
+size, rather than multiplying the first receipt. Break-even counts signatures,
+not individual ADDs. It applies to the raw stored-key counter on this Osaka
+configuration, not the hash-witness profile, other forks, or mainnet fees.
+
 ## Reproduce
 
 ```sh
@@ -35,6 +68,8 @@ PQ_OPTIMIZATION_LOOPS=1 PQ_SWAR_HINT=1 PQ_FROZEN_SWAR=verify PQ_PACKED_INVERSE=1
   node --no-liftoff --test --test-name-pattern='registered ML-DSA-87 optimization sweep' test/adapter.test.mjs
 PQ_POST_CORPUS=1 PQ_PACKED_INVERSE=1 \
   node --no-liftoff --test --test-name-pattern='published ML-DSA hint boundary' test/adapter.test.mjs
+PQ_PACKED_LIFECYCLE=1 \
+  node --no-liftoff --test --test-name-pattern='packed inverse ML-DSA-87 lifecycle' test/adapter.test.mjs
 ```
 
 Node 26+, solc 0.8.30, and Anvil 1.7.1. On Windows, `PQ_SOLC_BIN`

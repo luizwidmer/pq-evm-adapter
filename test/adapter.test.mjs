@@ -946,6 +946,113 @@ if (process.env.PQ_MLDSA_HOTSPOTS === '1') {
   });
 }
 
+if (process.env.PQ_PACKED_LIFECYCLE === '1') {
+  test('packed inverse ML-DSA-87 lifecycle on stock Osaka', { timeout: 300_000 }, async t => {
+    const baseline = compile();
+    const factoryFile = 'vendor/skale/src/MLDSAKeyFactory.sol';
+    const candidate = compile('fused-row4-post-both-swar-hint-packed-inverse', factoryFile);
+    const provider = await localEvm(t);
+    const deployer = await provider.getSigner(0);
+    const relayer = await provider.getSigner(1);
+    const gas = { gasLimit: 16_777_216n };
+    const code = target => provider.send('eth_getCode', [target, 'latest']);
+    const hashCode = async target => keccak256(await code(target));
+    async function confirmed(tx) {
+      const receipt = await (await tx).wait();
+      assert.equal(receipt.status, 1);
+      return receipt;
+    }
+    async function deploy(contracts, file, name, ...args) {
+      const a = contracts[file][name];
+      const c = await new ContractFactory(a.abi, '0x' + a.evm.bytecode.object, deployer)
+        .deploy(...args, gas);
+      const receipt = await confirmed(c.deploymentTransaction());
+      return [c.connect(relayer), Number(receipt.gasUsed)];
+    }
+
+    const [factory, factoryDeploy] = await deploy(candidate, factoryFile, 'MLDSAKeyFactory');
+    const factoryCode = await code(factory.target);
+    assert.equal(factoryCode, '0x' + candidate[factoryFile].MLDSAKeyFactory.evm.deployedBytecode.object);
+    const runtimeBytes = getBytes(factoryCode).length;
+    assert(runtimeBytes <= 24_576);
+    const [registeredProfile, registeredProfileDeploy] = await deploy(baseline,
+      'contracts/framework/MLDSA87RegisteredProfile.sol', 'MLDSA87RegisteredProfile',
+      factory.target, keccak256(factoryCode));
+    const [rawProfile, rawProfileDeploy] = await deploy(baseline,
+      'contracts/framework/MLDSAProfiles.sol', 'MLDSA87RawProfile');
+    const setup = {
+      raw: { profile: rawProfileDeploy },
+      registered: { factory: factoryDeploy, profile: registeredProfileDeploy },
+    };
+    t.diagnostic('lifecycle shared setup ' + JSON.stringify({ runtimeBytes, ...setup }));
+    const one = AbiCoder.defaultAbiCoder().encode(['uint256', 'uint256'], [1, 7]);
+    const batch = '0x' + one.slice(2).repeat(8);
+    const invalid = error => error.revert?.name === 'InvalidSignature';
+    for (let sample = 0; sample < 3; sample++) {
+      const { publicKey, privateKey } = generateKeyPairSync('ml-dsa-87');
+      const pk = publicKey.export({ format: 'raw-public' });
+      assert.equal(pk.length, 2592);
+      const pkHash = keccak256(pk);
+      const keyData = '0x00' + pk.toString('hex');
+      const blob = await confirmed(deployer.sendTransaction({
+        data: '0x610a21600e600039610a216000f3' + keyData.slice(2), gasLimit: 1_000_000n,
+      }));
+      assert.equal(await code(blob.contractAddress), keyData);
+      const makeCounter = async profile => deploy(baseline, 'contracts/framework/PQFramework.sol',
+        'CounterService', profile.target, await profile.profileId(), await hashCode(profile.target),
+        blob.contractAddress, keccak256(keyData), keccak256('0x0107'));
+      const [raw, rawDeploy] = await makeCounter(rawProfile);
+      const [registered, registeredDeploy] = await makeCounter(registeredProfile);
+      const deadline = (await provider.getBlock('latest')).timestamp + 600;
+      const signFor = async (service, nonce, action) => sign(null,
+        getBytes(await service.signingMessage(nonce, deadline, action)), privateKey);
+      const first = await signFor(registered, 0, one);
+      assert.equal(await factory.isRegistered(2, pkHash), false);
+      await assert.rejects(registered.execute.staticCall(0, deadline, one, first, gas), invalid);
+      const tReceipt = await confirmed(factory.registerT(2, pk, gas));
+      const a0 = await confirmed(factory.registerAPart(2, pk, 0, gas));
+      assert.equal(await factory.isRegistered(2, pkHash), false);
+      await assert.rejects(registered.execute.staticCall(0, deadline, one, first, gas), invalid);
+      const a1 = await confirmed(factory.registerAPart(2, pk, 1, gas));
+      assert.equal(await factory.isRegistered(2, pkHash), true);
+      await assert.rejects(registered.execute.staticCall(0, deadline, batch, first, gas), invalid);
+      const enrollment = [tReceipt, a0, a1].map(r => Number(r.gasUsed));
+      const enrollGas = enrollment.reduce((sum, n) => sum + n, 0);
+      assert.equal(await code(factory.target), factoryCode);
+      for (const [actionCount, action] of [[1, one], [8, batch]]) {
+        // Reset only between workloads. Within each workload, use consecutive mined transactions.
+        const snapshot = await provider.send('evm_snapshot', []);
+        let existingDelta = rawDeploy - registeredDeploy - enrollGas;
+        let dedicatedDelta = existingDelta + rawProfileDeploy - registeredProfileDeploy - factoryDeploy;
+        const rows = [];
+        for (let nonce = 0; nonce < 5; nonce++) {
+          const rawSig = await signFor(raw, nonce, action);
+          const registeredSig = await signFor(registered, nonce, action);
+          const rawReceipt = await confirmed(raw.execute(nonce, deadline, action, rawSig, gas));
+          const registeredReceipt = await confirmed(registered.execute(nonce, deadline, action, registeredSig, gas));
+          const rawGas = Number(rawReceipt.gasUsed), registeredGas = Number(registeredReceipt.gasUsed);
+          assert(rawGas > registeredGas);
+          assert.deepEqual(rawReceipt.logs.map(l => [l.data, l.topics]),
+            registeredReceipt.logs.map(l => [l.data, l.topics]));
+          for (const service of [raw, registered]) {
+            assert.equal(await service.nonce(), BigInt(nonce + 1));
+            assert.equal(await service.value(), BigInt((nonce + 1) * 7 * actionCount));
+          }
+          existingDelta += rawGas - registeredGas;
+          dedicatedDelta += rawGas - registeredGas;
+          rows.push({ call: nonce + 1, rawGas, registeredGas, existingDelta, dedicatedDelta });
+        }
+        const firstNonnegative = key => rows.find(row => row[key] >= 0)?.call ?? null;
+        t.diagnostic('lifecycle measurement ' + JSON.stringify({ sample: sample + 1, actionCount,
+          keyBlobDeploy: Number(blob.gasUsed), rawCounterDeploy: rawDeploy, registeredCounterDeploy: registeredDeploy,
+          enrollment, rows, breakEven: { existing: firstNonnegative('existingDelta'),
+            dedicated: firstNonnegative('dedicatedDelta') } }));
+        assert.equal(await provider.send('evm_revert', [snapshot]), true);
+      }
+    }
+  });
+}
+
 if (process.env.PQ_OPTIMIZATION_LOOPS === '1') {
   test('registered ML-DSA-87 optimization sweep compares identical signed counter transactions',
     { timeout: 300_000 }, async (t) => {
