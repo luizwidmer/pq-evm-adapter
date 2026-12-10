@@ -4,13 +4,21 @@ Post-quantum signature verification in Solidity on the **stock Osaka EVM**.
 The same authorization kernel runs with pinned ML-DSA-44, -65, -87 or
 SLH-DSA profiles. No new opcodes, precompiles or verifier fallback.
 
-**Latest adapter suite: 14 passed, 0 failed.** The app demos, native proof
+**Default adapter suite: 14 passed, 0 failed.** The app demos, native proof
 experiments and two-engine gas-repricing tests are reported separately below.
 Research only: no independent audit, mainnet deployment or production funds.
 
 [Run the suite](#run-locally) · [Adapter tests](#adapter-tests) ·
 [Signature gas](#signature-gas) · [Application demos](#application-demos) ·
 [Packing and proofs](#packing-and-proofs) · [EIP experiment](#eip-experiment)
+
+## Research status
+
+| Track | Verified | Still open |
+|---|---|---|
+| Stock-EVM authorization | Four profiles in the default Osaka suite. Opt-in packed ML-DSA-87: **3,722,407 gas** for one ADD and **3,916,010 gas** for eight ADDs under one signature in the [matched replay](docs/mldsa-packed-inverse.md). | Measure the complete raw and registered lifecycle on a pinned Amsterdam client before carrying over the Osaka break-even. Defaults are unchanged. |
+| [Boolean repricing](docs/eip-bitwise-validation.md) | Four exact signed replays and 14 opcode fixtures across local Geth and REVM. No new instructions or precompiles. | Latest packed verifier, full-block client benchmarks, and zkEVM proving costs. Draft is unsubmitted. |
+| [Proof experiments](#packing-and-proofs) | Public Merkle transition on Osaka and separate native Binius64 controls. | No stock-EVM shielded-spend proof or drop-in BN254 replacement is demonstrated here. |
 
 ## Run locally
 

@@ -55,7 +55,7 @@ so the performance table below uses the unmodified fast path.
 
 Five runs per fixture on the same Windows x64 / i9-13900K host, with
 Go 1.27.4 and Rust 1.95.0 release builds. Geth uses Go's benchmark runner
-with a 100 ms target per repeat (`GOMAXPROCS=6)); REVM uses 300
+with a 100 ms target per repeat (`GOMAXPROCS=6`); REVM uses 300
 in-process calls per sample, rotating case order. The table is the median
 of the larger cases, less the median of that engine's same-loop empty
 control, divided by 32,768 operation slots. Binary cases include the
@@ -81,6 +81,11 @@ See [Geth samples](../research/boolean-eip/geth-win-stock.csv) and
 [REVM samples](../research/boolean-eip/revm-win-stock.csv).
 
 ## Review gate
+
+These replays predate the packed inverse verifier. Rerun that path under
+both gas tables and measure it separately rather than extrapolating the
+older registered verifier's 1.72% result. The Osaka enrollment receipts
+also do not include Amsterdam state-creation pricing.
 
 - **Closed in the lab:** reproducible stock-vs-candidate execution, exact
   gas deltas, representative adapter calls in two independent engines,
