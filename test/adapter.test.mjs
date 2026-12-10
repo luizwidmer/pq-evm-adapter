@@ -8,7 +8,7 @@ import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { AbiCoder, Contract, ContractFactory, Interface, JsonRpcProvider, getBytes, hexlify, keccak256 } from 'ethers';
+import { AbiCoder, Contract, ContractFactory, Interface, JsonRpcProvider, getBytes, hexlify, keccak256, recoverAddress, Wallet } from 'ethers';
 import solc from 'solc';
 import { anvilBin } from '../scripts/anvil-bin.mjs';
 import { specializeMLDSA, stages } from '../research/mldsa-hotspots.mjs';
@@ -321,7 +321,13 @@ test('ML-DSA-87 is the direct EVM baseline with no downgrade', {timeout: 120000}
   const wrongKey = generateKeyPairSync('ml-dsa-87').privateKey;
   const wrong = await signature(0, 1, 7, wrongKey);
   const downgrade = await signature(0, 1, 7, generateKeyPairSync('ml-dsa-44').privateKey);
-  for (const [operand, sig] of [[7, wrong], [8, add], [7, downgrade]]) {
+  // An Ethereum account can relay the call but its conventional signature
+  // cannot authorize an adapter action, even over the correct action digest.
+  const legacy = new Wallet(hexlify(randomBytes(32)));
+  const digest = keccak256(await guest.signingMessage(0, deadline, 1, 7));
+  const classical = legacy.signingKey.sign(digest).serialized;
+  assert.equal(recoverAddress(digest, classical), legacy.address);
+  for (const [operand, sig] of [[7, wrong], [8, add], [7, downgrade], [7, classical]]) {
     await assert.rejects(guest.execute.staticCall(0, deadline, 1, operand, sig, opts),
       e => e.revert?.name === 'InvalidSignature');
   }

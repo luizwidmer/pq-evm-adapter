@@ -8,6 +8,12 @@ SLH-DSA profiles. No new opcodes, precompiles or verifier fallback.
 experiments and two-engine gas-repricing tests are reported separately below.
 Research only: no independent audit, mainnet deployment or production funds.
 
+**Authorization boundary:** Adapter actions require the selected PQ signature
+profile; an ordinary Ethereum signature cannot substitute for it. The stock
+Ethereum outer transaction envelope is separate and is not made post-quantum
+by this adapter. The native hash-based and public Merkle experiments below
+are research controls, not alternative signature authorization paths.
+
 [Run the suite](#run-locally) · [Adapter tests](#adapter-tests) ·
 [Signature gas](#signature-gas) · [Application demos](#application-demos) ·
 [Packing and proofs](#packing-and-proofs) · [EIP experiment](#eip-experiment)
