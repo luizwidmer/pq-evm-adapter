@@ -11,10 +11,11 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { AbiCoder, Contract, ContractFactory, Interface, JsonRpcProvider, getBytes, hexlify, keccak256, recoverAddress, Wallet } from 'ethers';
 import solc from 'solc';
 import { anvilBin } from '../scripts/anvil-bin.mjs';
-import { specializeMLDSA, stages } from '../research/mldsa-hotspots.mjs';
+import { packedInverseMode, specializeMLDSA, stages } from '../research/mldsa-hotspots.mjs';
 
 const root = new URL('../', import.meta.url);
 const packedInverse = process.env.PQ_PACKED_INVERSE === '1';
+const packedModes = packedInverse ? [packedInverseMode, 'forward-ntt'] : [];
 const frozenSwar = process.env.PQ_FROZEN_SWAR;
 if (packedInverse && frozenSwar === 'capture') {
   throw new Error('Use verify, not capture, when extending the frozen SWAR replay');
@@ -874,6 +875,10 @@ if (process.env.PQ_MLDSA_HOTSPOTS === '1') {
     const choices = process.env.PQ_RAW_SAMPLER === '1'
       ? { stackTheta: 'stack-theta', zeroCopy: 'sampler-zero-copy' }
       : { fusedIota: 'fused-iota', packedMatrix: 'packed-matrix4' };
+    if (packedInverse) {
+      choices.packedInverse = packedInverseMode;
+      choices.forward = 'forward-ntt';
+    }
     const variants = { stock };
     for (const [label, mode] of Object.entries(choices)) {
       variants[label] = await deploy(compile(mode), probeFile, probeName);
@@ -943,6 +948,10 @@ if (process.env.PQ_MLDSA_HOTSPOTS === '1') {
           txGas[label] = Number(receipt.gasUsed);
         }
         const savings = Object.fromEntries(Object.keys(choices).map(label => [label, txGas.stock - txGas[label]]));
+        if (packedInverse) {
+          assert(txGas.forward < txGas.packedInverse && txGas.packedInverse < txGas.stock,
+            lane + ' verification gas ' + JSON.stringify(txGas));
+        }
         const row = { lane, length, stages: measured, txGas, savings };
         receipts.push(row);
         t.diagnostic('mldsa-hotspot ' + JSON.stringify(row));
@@ -956,7 +965,7 @@ if (process.env.PQ_PACKED_LIFECYCLE === '1') {
   test('packed inverse ML-DSA-87 lifecycle on stock Osaka', { timeout: 300_000 }, async t => {
     const baseline = compile();
     const factoryFile = 'vendor/skale/src/MLDSAKeyFactory.sol';
-    const candidate = compile('fused-row4-post-both-swar-hint-packed-inverse', factoryFile);
+    const candidate = compile(packedInverse ? 'forward-ntt' : packedInverseMode, factoryFile);
     const provider = await localEvm(t);
     const deployer = await provider.getSigner(0);
     const relayer = await provider.getSigner(1);
@@ -1089,13 +1098,15 @@ if (process.env.PQ_OPTIMIZATION_LOOPS === '1') {
         : ['stock', 'packed-matrix4', 'packed-matrix8', 'packed-pair4', 'packed-pair4-t4'];
       if (packedInverse) {
         assert(swar);
-        modes.push('fused-row4-post-both-swar-hint-packed-inverse');
+        modes.push(...packedModes);
       }
       const code = { stock };
+      const artifacts = {};
       const sizes = {};
       for (const mode of modes) {
         if (mode !== 'stock') {
-          code[mode] = '0x' + compile(mode, factoryFile)[factoryFile][factoryName].evm.deployedBytecode.object;
+          artifacts[mode] = compile(mode, factoryFile)[factoryFile][factoryName];
+          code[mode] = '0x' + artifacts[mode].evm.deployedBytecode.object;
         }
         sizes[mode] = getBytes(code[mode]).length;
         assert(sizes[mode] <= 24_576, mode + ' exceeds runtime code limit: ' + sizes[mode]);
@@ -1107,10 +1118,10 @@ if (process.env.PQ_OPTIMIZATION_LOOPS === '1') {
         const pk = publicKey.export({format:'raw-public'});
         const ph = keccak256(pk);
         const signature = sign(null, message, privateKey);
-        for (const mode of modes.filter(mode => mode.endsWith('-swar-hint') || mode.endsWith('-packed-inverse'))) {
-          const candidate = mode.endsWith('-packed-inverse');
+        for (const mode of modes.filter(mode => mode.endsWith('-swar-hint') || packedModes.includes(mode))) {
+          const candidate = packedModes.includes(mode);
           const snapshot = candidate ? await provider.send('evm_snapshot', []) : null;
-          const a = compile(mode, factoryFile)[factoryFile][factoryName];
+          const a = artifacts[mode];
           const deployed = await (await new ContractFactory(a.abi,'0x'+a.evm.bytecode.object,deployer)
             .deploy(gas)).waitForDeployment();
           assert.equal(await provider.getCode(deployed.target), code[mode]);
@@ -1237,8 +1248,10 @@ if (process.env.PQ_OPTIMIZATION_LOOPS === '1') {
         }));
         if (packedInverse) {
           for (const index of [0, 1]) {
-            assert(receipts['fused-row4-post-both-swar-hint-packed-inverse'][index] <
+            assert(receipts[packedInverseMode][index] <
               receipts['fused-row4-post-both-swar-hint'][index], 'packed inverse must improve width-four gas');
+            assert(receipts['forward-ntt'][index] < receipts[packedInverseMode][index],
+              'forward NTT must improve packed inverse gas ' + JSON.stringify(receipts));
           }
         }
         if (post && !swar) {
@@ -1271,9 +1284,8 @@ if (process.env.PQ_OPTIMIZATION_LOOPS === '1') {
             receipts,
           };
           if (fixture) {
-            if (packedInverse) {
-              const name = 'fused-row4-post-both-swar-hint-packed-inverse';
-              t.diagnostic('packed inverse ' + JSON.stringify({ runtime: replay.runtime[name], gas: replay.receipts[name] }));
+            for (const name of packedModes) {
+              t.diagnostic(name + ' ' + JSON.stringify({ runtime: replay.runtime[name], gas: replay.receipts[name] }));
               delete replay.runtime[name];
               delete replay.receipts[name];
             }
@@ -1400,13 +1412,14 @@ if (process.env.PQ_POST_CORPUS === '1') {
     const f = 'vendor/skale/src/MLDSAKeyFactory.sol';
     const name = 'MLDSAKeyFactory';
     const base = compile()[f][name];
-    const variant = packedInverse ? 'fused-row4-post-both-swar-hint-packed-inverse' : 'fused-row8-post-both';
-    const opt = compile(variant,f)[f][name];
     const factory = await (await new ContractFactory(base.abi, '0x' + base.evm.bytecode.object, deployer)
       .deploy(cap)).waitForDeployment();
-    const stockCode = await provider.getCode(factory.target);
-    const optCode = '0x' + opt.evm.deployedBytecode.object;
-    assert(getBytes(optCode).length <= 24_576);
+    const variants = { stock: await provider.getCode(factory.target) };
+    for (const mode of packedInverse ? packedModes : ['fused-row8-post-both']) {
+      const opt = compile(mode, f)[f][name];
+      variants[mode] = '0x' + opt.evm.deployedBytecode.object;
+      assert(getBytes(variants[mode]).length <= 24_576);
+    }
     for (const [i,spec] of specs.entries()) {
       const rows = corpora[i];
       const keys = [...new Set(rows.map(c => c.publicKey))];
@@ -1420,7 +1433,7 @@ if (process.env.PQ_POST_CORPUS === '1') {
         }
         assert.equal(await factory.isRegistered(spec.set, ph), true);
       }
-      for (const [kind,code] of [['stock',stockCode],[variant,optCode]]) {
+      for (const [kind,code] of Object.entries(variants)) {
         const snapshot = await provider.send('evm_snapshot',[]);
         try {
           if (kind !== 'stock') await provider.send('anvil_setCode',[factory.target,code]);
@@ -1439,7 +1452,8 @@ if (process.env.PQ_POST_CORPUS === '1') {
         }
       }
       t.diagnostic('Wycheproof ML-DSA-'+spec.dsa+': '+rows.length+
-        ' positives and '+rows.length+' changed messages matched on stock and '+variant+' ('+keys.length+' cached keys)');
+        ' positives and '+rows.length+' changed messages matched on '+Object.keys(variants).join(', ')+
+        ' ('+keys.length+' cached keys)');
     }
   });
 }

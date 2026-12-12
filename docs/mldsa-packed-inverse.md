@@ -61,6 +61,32 @@ size, rather than multiplying the first receipt. Break-even counts signatures,
 not individual ADDs. It applies to the raw stored-key counter on this Osaka
 configuration, not the hash-witness profile, other forks, or mainnet fees.
 
+## Forward NTT on Osaka
+
+The final pair of forward NTT layers has one butterfly per block. The
+`forward-ntt` variant processes each block with fixed offsets and advances
+through the same twiddles at indices `64+b`, `128+2b` and `129+2b`.
+It combines the packed inverse with bulk clearing of the sampler workspace
+and the fused Keccak iota step. The registered factory runtime is **24,311
+bytes**, leaving 265 bytes under the code size limit.
+
+| Matched signed transaction | Packed inverse gas | Forward NTT build gas | Saved |
+| --- | ---: | ---: | ---: |
+| One ADD | 3,722,407 | 3,653,664 | 68,743 |
+| Eight ADDs | 3,916,010 | 3,847,042 | 68,968 |
+
+The savings repeated with three fresh keys on stock Anvil Osaka. The replay
+held signed bytes, events and final state fixed. A separate deployment
+measured 5,266,331 gas for the shared factory. The third transaction broke
+even against the original raw profile in all six fresh comparisons. The
+ML-DSA-44 and -65 registration checks and the independent ML-DSA-65 and
+-87 corpus passed.
+
+The same build works with raw keys. Direct ML-DSA-87 verification saved
+about 699,000 gas against the original raw probe for messages of 0, 64 and
+320 bytes. Set `PQ_PACKED_INVERSE=1` for this variant in `npm run demo`,
+`npm run demo:escrow` and `npm run demo:vault`.
+
 ## Reproduce
 
 ```sh
@@ -70,6 +96,8 @@ PQ_POST_CORPUS=1 PQ_PACKED_INVERSE=1 \
   node --no-liftoff --test --test-name-pattern='published ML-DSA hint boundary' test/adapter.test.mjs
 PQ_PACKED_LIFECYCLE=1 \
   node --no-liftoff --test --test-name-pattern='packed inverse ML-DSA-87 lifecycle' test/adapter.test.mjs
+PQ_PACKED_INVERSE=1 PQ_PACKED_LIFECYCLE=1 PQ_MLDSA_HOTSPOTS=1 \
+  node --no-liftoff --test --test-name-pattern='packed inverse ML-DSA-87 lifecycle|ML-DSA-87 stages' test/adapter.test.mjs
 ```
 
 Node 26+, solc 0.8.30, and Anvil 1.7.1. On Windows, `PQ_SOLC_BIN`

@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { anvilBin } from '../scripts/anvil-bin.mjs';
+import { specializeMLDSA } from '../research/mldsa-hotspots.mjs';
 import { AbiCoder, ContractFactory, JsonRpcProvider, ZeroHash, getBytes, hexlify, keccak256 } from 'ethers';
 import solc from 'solc';
 import { KEM_SUITE, open, seal } from './envelope.mjs';
@@ -25,6 +26,7 @@ const modes = ['ml-dsa-87', 'slh-dsa-sha2-128s'];
 const args = process.argv.slice(2);
 const flow = ['escrow', 'vault'].includes(args[0]) ? args.shift() : 'directory';
 const mode = args[0] ?? modes[0];
+const packedMLDSA = mode === 'ml-dsa-87' && process.env.PQ_PACKED_INVERSE === '1';
 if (args.length > 1 || !modes.includes(mode)) {
   throw new Error('Usage: npm run demo, npm run demo:escrow or npm run demo:vault -- [ml-dsa-87|slh-dsa-sha2-128s]');
 }
@@ -34,6 +36,10 @@ function compile() {
   const sources = Object.fromEntries([{ directory: dirFile, escrow: escrowFile, vault: vaultFile }[flow], slhFile, rawFile, verifierFile].map(
     file => [file, { content: read(file) }]
   ));
+  if (packedMLDSA) {
+    const file = 'vendor/skale/src/MLDSA.sol';
+    sources[file] = { content: specializeMLDSA(read(file).replaceAll('\r\n', '\n'), 'forward-ntt') };
+  }
   const result = JSON.parse(solc.compile(JSON.stringify({
     language: 'Solidity', sources,
     settings: {

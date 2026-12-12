@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 
+export const packedInverseMode = 'fused-row4-post-both-swar-hint-packed-inverse';
+
 // In-memory variants only. Leave the pinned MIT-licensed SKALE source untouched.
 export function specializeMLDSA(source, mode) {
   if (mode === 'stock') return source;
@@ -7,7 +9,40 @@ export function specializeMLDSA(source, mode) {
     assert.equal(source.split(from).length, 2, 'Upstream source changed: ' + from.slice(0, 80));
     source = source.replace(from, to);
   }
-  if (mode === 'fused-row4-post-both-swar-hint-packed-inverse') {
+  if (mode === 'forward-ntt') {
+    for (const step of [packedInverseMode, 'sampler-zero-copy', 'fused-iota']) {
+      source = specializeMLDSA(source, step);
+    }
+    const loop = '            for { let l := 0 } lt(l, 8) { l := add(l, 2) } {';
+    const ntt = source.indexOf('    function ntt(');
+    const start = source.indexOf(loop, ntt);
+    const end = source.indexOf('\n        }\n    }', start);
+    assert(ntt >= 0 && start > ntt && end > start && end < source.indexOf('    function invNtt('),
+      'Expected the radix-four forward NTT');
+    // The last pair consists of 64 independent four-coefficient blocks.
+    // Inline its single butterfly with fixed offsets and walk the same zetas
+    // at indices 64+b, 128+2b and 129+2b as the general loop.
+    const firstLayers = source.slice(start, end).replace('lt(l, 8)', 'lt(l, 6)');
+    return source.slice(0, start) + firstLayers + `
+            let z := add(zp, 256)
+            let pair := add(zp, 512)
+            for { let j := p } lt(j, add(p, 8192)) { j := add(j, 128) z := add(z, 4) pair := add(pair, 8) } {
+                let a := mload(j)
+                let b := mload(add(j, 32))
+                let root := shr(224, mload(z))
+                let c := mulmod(root, mload(add(j, 64)), Q)
+                let d := mulmod(root, mload(add(j, 96)), Q)
+                let lo := add(a, c)
+                let hi := sub(add(a, Q), c)
+                let u := mulmod(shr(224, mload(pair)), add(b, d), Q)
+                let v := mulmod(shr(224, mload(add(pair, 4))), sub(add(b, Q), d), Q)
+                mstore(j, add(lo, u))
+                mstore(add(j, 32), sub(add(lo, Q), u))
+                mstore(add(j, 64), add(hi, v))
+                mstore(add(j, 96), sub(add(hi, Q), v))
+            }` + source.slice(end);
+  }
+  if (mode === packedInverseMode) {
     source = specializeMLDSA(source, 'fused-row4-post-both-swar-hint');
     const i = source.indexOf('            invNtt(acc, zp);', source.indexOf('function _finishRows('));
     const j = source.indexOf('\n        }', i);

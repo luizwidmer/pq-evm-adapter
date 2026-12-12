@@ -22,7 +22,7 @@ are research controls, not alternative signature authorization paths.
 
 | Track | Verified | Still open |
 |---|---|---|
-| Stock-EVM authorization | Four profiles in the default Osaka suite. Opt-in packed ML-DSA-87: **3,722,407 gas** for one ADD and **3,916,010 gas** for eight ADDs under one signature in the [matched replay](docs/mldsa-packed-inverse.md). | Measure the complete raw and registered lifecycle on a pinned Amsterdam client before carrying over the Osaka break-even. Defaults are unchanged. |
+| Stock-EVM authorization | Four profiles in the default Osaka suite. The optimized registered ML-DSA-87 verifier used **3,653,664 gas** for one ADD and **3,847,042 gas** for eight ADDs under one signature in the [matched replay](docs/mldsa-packed-inverse.md#forward-ntt-on-osaka). | Measure the complete raw and registered lifecycle on a pinned Amsterdam client before carrying over the Osaka break-even. |
 | [Boolean repricing](docs/eip-bitwise-validation.md) | Four exact signed replays and 14 opcode fixtures across local Geth and REVM. No new instructions or precompiles. | Latest packed verifier, full-block client benchmarks, and zkEVM proving costs. Draft is unsubmitted. |
 | [Proof experiments](#packing-and-proofs) | Public Merkle transition on Osaka and separate native Binius64 controls. | No stock-EVM shielded-spend proof or drop-in BN254 replacement is demonstrated here. |
 
@@ -124,8 +124,9 @@ The optional [four-lane hint packer](docs/mldsa-swar-hint.md) reduces the
 same registered ML-DSA-87 ADD to **3.97M gas** and a signed batch of eight
 to **4.16M** on stock Osaka, saving about **130k gas** per transaction.
 The [packed inverse follow-up](docs/mldsa-packed-inverse.md) brings the same
-frozen workload to **3.72M / 3.92M gas** (one ADD / eight ADDs). Both are opt-in;
-the default verifier is unchanged.
+frozen workload to **3.72M / 3.92M gas** (one ADD / eight ADDs).
+Specializing the final pair of forward NTT layers and combining the SHAKE
+optimizations saves a further **68,743 / 68,968 gas**.
 In a [separate fresh-deployment test](docs/mldsa-packed-inverse.md#fresh-ml-dsa-87-deployments-and-break-even),
 packed enrollment cost **22.13M gas per key** and paid for itself by the
 **third signed transaction** against the raw stored-key counter on Osaka,
@@ -146,6 +147,10 @@ receipts is **15–18 verification transactions** with a fresh blob. Reusing a
 blob is cheaper after the first call in these samples. Existing modes are unchanged.
 
 ## Application demos
+
+Set `PQ_PACKED_INVERSE=1` to use the optimized raw ML-DSA-87 verifier in
+the directory, escrow and vault demos. The raw profile verifies the complete
+public key on each call. [Compiler settings and tests](docs/mldsa-packed-inverse.md#forward-ntt-on-osaka)
 
 All demos passed with both signature profiles. They are adapter workloads,
 not separate products. The relayer/transaction envelope still uses normal
