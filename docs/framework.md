@@ -5,7 +5,7 @@ The framework is a research bench, not a proposed chain standard. It separates a
 ## Boundaries
 
 - **Kernel** binds protocol domain, chain, contract, verifier profile, instance salt, nonce, expiry and exact action bytes in a single ABI-encoded signing message. Every instance selects one verifier and key at deployment and pins their code hashes. There is no negotiation, mutable registry, or fallback to another profile.
-- **Verifier** supplies a profile ID, expected key-blob length, and a read-only signature check. Select a reviewed, non-upgradeable implementation. A code hash alone cannot establish whether arbitrary module behavior is trustworthy or whether a supplied key is the intended one. The benchmark uses Fireblocks ML-DSA-44 with an expanded key and SKALE ML-DSA-65 and ML-DSA-87 with raw keys; these measure implementations and provisioning models, not just parameter sets.
+- **Verifier** supplies a profile ID, expected key-blob length, and a read-only signature check. Select a reviewed, non-upgradeable implementation. A code hash alone cannot establish whether arbitrary module behavior is trustworthy or whether a supplied key is the intended one. The shared benchmark uses [parallel ML-DSA-44](mldsa44-parallel.md) and SKALE ML-DSA-65 and ML-DSA-87 with raw keys. The original Fireblocks verifier and the row-packed profile remain available for comparison.
 - **Service** defines its actions, state, and gas budget. The kernel does not impose a gas-price target or verification gas allowance. Chain transaction limits still apply. A relayer may submit a signed action but cannot alter it. There is no custody, real funds, or public network deployment.
 
 ## Atomic batching
@@ -19,6 +19,8 @@ Run `npm test` on Windows. The benchmark takes an Anvil snapshot, measures eight
 | Profile | Eight signed transactions | One signed batch | Reduction |
 |---|---:|---:|---:|
 | ML-DSA-44 / expanded | 11,443,329 gas | 1,559,328 gas | 86.4% |
+| ML-DSA-44 / packed key | 11,418,607 gas | 1,554,714 gas | 86.4% |
+| ML-DSA-44 / parallel | 7,123,206 gas | 951,023 gas | 86.6% |
 | ML-DSA-65 / raw | 66,307,765 gas | 8,514,300 gas | 87.2% |
 | ML-DSA-87 / raw | 100,539,231 gas | 12,791,033 gas | 87.3% |
 

@@ -8,12 +8,14 @@
     "node": ">=26"
   },
   "scripts": {
+    "demo:accounts": "node --no-wasm-tier-up demo/local.mjs accounts",
     "demo:vault": "node --no-wasm-tier-up demo/local.mjs vault",
     "demo:escrow": "node --no-wasm-tier-up demo/local.mjs escrow",
     "demo": "node --no-wasm-tier-up demo/local.mjs",
     "test": "node --no-wasm-tier-up --test test/*.test.mjs"
   },
   "devDependencies": {
+    "@noble/hashes": "1.3.2",
     "ethers": "6.15.0",
     "solc": "0.8.30"
   },

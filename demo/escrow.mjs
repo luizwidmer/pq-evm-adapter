@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
-import { sign } from 'node:crypto';
 import { AbiCoder, formatEther, getBytes, parseEther } from 'ethers';
 
-export async function demoEscrow({ provider, deployEscrow, authority, mode, gas }) {
+export async function demoEscrow({ provider, deployEscrow, authorize, mode, gas }) {
   const x = await provider.getSigner(2);
   const z = await provider.getSigner(3);
   const other = await provider.getSigner(4);
@@ -13,8 +12,8 @@ export async function demoEscrow({ provider, deployEscrow, authority, mode, gas 
   const escrow = await deployEscrow(from, to, amount, cutoff);
   const deadline = cutoff - 1n;
   const action = await escrow.claimAction();
-  const authorization = async (contract, bytes) => sign(null,
-    getBytes(await contract.signingMessage(0n, deadline, bytes)), authority);
+  const authorization = async (contract, bytes) => authorize(
+    getBytes(await contract.signingMessage(0n, deadline, bytes)));
   const signature = await authorization(escrow, action);
   const reject = (promise, name) => assert.rejects(promise, e => e.revert?.name === name);
   const balance = async address => BigInt(await provider.send('eth_getBalance', [address, 'latest']));

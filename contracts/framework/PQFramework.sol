@@ -52,18 +52,29 @@ abstract contract PQFramework {
         );
     }
 
-    function execute(uint256 expectedNonce, uint256 deadline, bytes calldata action, bytes calldata signature)
-        external
-    {
+    modifier currentAuthorization(uint256 expectedNonce, uint256 deadline) {
         if (expectedNonce != nonce) revert InvalidNonce();
         if (block.timestamp > deadline) revert Expired();
+        _;
+    }
+
+    function execute(uint256 expectedNonce, uint256 deadline, bytes calldata action, bytes calldata signature)
+        external currentAuthorization(expectedNonce, deadline)
+    {
         bytes memory transition = _prepareAction(action);
+        _consumeAuthorization(expectedNonce, deadline, action, signature);
+        _applyAction(action, transition);
+    }
+
+    // Called by entry points with currentAuthorization, before any external payment.
+    function _consumeAuthorization(
+        uint256 expectedNonce, uint256 deadline, bytes calldata action, bytes calldata signature
+    ) internal {
         if (
             address(verifier).codehash != verifierCodeHash || keyBlob.codehash != keyCodeHash ||
             !verifier.verify(keyBlob, signingMessage(expectedNonce, deadline, action), signature)
         ) revert InvalidSignature();
         nonce = expectedNonce + 1;
-        _applyAction(action, transition);
     }
 
     function _prepareAction(bytes calldata action) internal view virtual returns (bytes memory);

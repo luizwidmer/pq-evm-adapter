@@ -8,6 +8,8 @@ state writes, not 50,000 gas of removable framework glue.
 | Profile | Full ADD | Direct profile tx | Receipt delta | After-intrinsic delta | Receipt delta share |
 |---|---:|---:|---:|---:|---:|
 | ML-DSA-44 expanded | 1,465,267 | 1,416,337 | 48,930 | 51,658 | 3.34% |
+| [ML-DSA-44 packed key](mldsa44-osaka.md) | 1,461,772 | 1,412,806 | 48,966 | 51,658 | 3.35% |
+| [ML-DSA-44 parallel](mldsa44-parallel.md) | 923,609 | 874,492 | 49,117 | 51,833 | 5.32% |
 | ML-DSA-65 raw | 8,323,850 | 8,274,739 | 49,111 | 51,839 | 0.59% |
 | ML-DSA-87 raw | 12,602,695 | 12,553,312 | 49,383 | 52,111 | 0.39% |
 | ML-DSA-87 registered | 5,492,198 | 5,442,803 | 49,395 | 52,111 | 0.90% |
@@ -21,7 +23,9 @@ npm test
 Remove-Item Env:PQ_ADAPTER_COST
 ```
 
-One Windows run, Anvil 1.7.1, compiled with the existing Solidity settings.
+Windows runs used Anvil 1.7.1 and the existing Solidity settings.
+The current shared counter benchmarks the parallel profile for ML-DSA-44.
+The expanded and row-packed results come from earlier runs.
 For each profile the harness first executes a signed ADD into an empty
 counter, then sends a distinct test transaction directly to the same
 profile with the exact key, message and signature. It checks the verifier's

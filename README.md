@@ -4,9 +4,33 @@ Post-quantum signature verification in Solidity on the **stock Osaka EVM**.
 The same authorization kernel runs with pinned ML-DSA-44, -65, -87 or
 SLH-DSA profiles. No new opcodes, precompiles or verifier fallback.
 
-**Default adapter suite: 14 passed, 0 failed.** The app demos, native proof
+**All 21 default adapter tests passed.** The app demos, native proof
 experiments and two-engine gas-repricing tests are reported separately below.
 Research only: no independent audit, mainnet deployment or production funds.
+
+The [universal bridge](demo/UniversalBridge44.sol) shares one gateway
+across private ledger users. Its inline ML-DSA-44 profile verifies the
+expanded key supplied with each action. The sibling ledger binds that
+key to the private owner's ML-DSA-87 authorization. See the
+[windowed bridge demo](../pq-private-ledger/demo/private-ledger/bridge/window.md)
+in the adjacent private ledger checkout. The same file contains
+`BatchBridge44`, which verifies each signed action before forwarding
+it to the [batched ledger](../pq-private-ledger/demo/private-ledger/bridge/batch.md).
+
+The [local wallet interface](../pq-private-ledger/demo/private-ledger/app/README.md)
+uses `SharedBridge44` from the same file. The gateway checks signed
+deposits. The [shared ledger](../pq-private-ledger/demo/private-ledger/bridge/shared.md)
+verifies private spends, returns encrypted change and pays withdrawals
+in 0.1 ETH increments. Its ML-DSA-87 policy explicitly delegates direct
+withdrawals to the vault's ML-DSA-44 key. On stock Osaka the ledger paid
+[21- and 23-note withdrawals](../pq-private-ledger/demo/private-ledger/bridge/lanes-receipts.json)
+in one transaction each. The adapter only handles deposits on this route.
+
+The [parallel ML-DSA-44 profile](docs/mldsa44-parallel.md) brought single
+counter actions and eight-action batches below **1M gas** on stock Geth Osaka.
+Setup with one standard counter cost about **8.99M gas**. The public key
+still occupies 14,785 bytes. The relayer appends checked SHAKE checkpoints
+to the original signature.
 
 **Authorization boundary:** Adapter actions require the selected PQ signature
 profile; an ordinary Ethereum signature cannot substitute for it. The stock
@@ -28,15 +52,17 @@ are research controls, not alternative signature authorization paths.
 
 ## Run locally
 
-Install Node 26 and Python 3 (for the expanded ML-DSA-44 fixture).
+Install Node 26 and Python 3 for ML-DSA-44 public key preparation.
 The lockfile provides Anvil 1.7.1 on Windows x64, Linux x64 and Apple Silicon.
 
 ```sh
 npm ci --ignore-scripts
 npm test
 npm run demo
+npm run demo -- ml-dsa-44
 npm run demo:escrow
 npm run demo:vault
+npm run demo:accounts
 ```
 
 On other hosts, or if you install with `--omit=optional`, put Anvil 1.7.1
@@ -44,16 +70,20 @@ on PATH or set `ANVIL_BIN` to its executable. Set `PYTHON_BIN` to override
 `python` on Windows or `python3` on macOS and Linux.
 
 The suite boots disposable Anvil 1.7.1 Osaka nodes on loopback (chain ID 31337)
-and uses temporary keys and test ETH. The demos default to raw ML-DSA-87; append
-`-- slh-dsa-sha2-128s` to a demo command to use its hash-based alternative.
+and uses temporary keys and test ETH. The directory, escrow and vault default
+to raw ML-DSA-87. Append `-- ml-dsa-44` or `-- slh-dsa-sha2-128s` to choose
+another profile for those demos. The three-account demo uses ML-DSA-44.
 The native Binius64 and Geth/REVM research runners have separate setup below.
 
 ## Adapter tests
 
-The Node runner counts **12 top-level cases plus 2 nested checks**. All passed.
+The Node runner counts **16 top-level cases plus 5 nested checks**. All passed.
 
 | Coverage | What passed |
 |---|---|
+| [ML-DSA-44 accounts](docs/accounts44.md) (5, including nested checks) | Checked compact and original payments, domain and deadline binding, rollback, nonce use and all three withdrawals. |
+| [Parallel ML-DSA-44](docs/mldsa44-parallel.md) (1) | Checked the transforms, Keccak lanes, checkpoint encoding, signature results and full transaction gas for three clients. |
+| [Packed ML-DSA-44](test/packed44.mjs) (1) | Checked all 5,120 coefficients, signature results against the original verifier, deployment costs with the same key, helper and key bindings, single actions and batches. |
 | Standalone ML-DSA-44 (3, including nested checks) | Direct signature verification and relayed ADD/SUB; wrong key, short signature, tampered instruction, cross-contract replay and expired/consumed authorization rejected. |
 | Standalone ML-DSA-87 (1) | Direct verification and relayed ADD/SUB; wrong key, changed action, replay and a 44 signature rejected. |
 | Shared counter: ML-DSA-44, -65 and -87 (1) | All three profiles ran the same ADD/SUB and atomic batch; bad profile bindings, cross-parameter signatures, a wrong 65 key, changed order, invalid tail, expiry and replay rejected. |
@@ -77,6 +107,8 @@ implementations differ: these are not equal-security or worst-case comparisons.
 | Profile | Signed ADD | Signed SUB | 8 signed separately | 8 actions, one signature |
 |---|---:|---:|---:|---:|
 | ML-DSA-44 expanded | 1,465,088 | 1,430,061 | 11,443,329 | 1,559,328 |
+| [ML-DSA-44 packed key](docs/mldsa44-osaka.md) | 1,461,772 | 1,429,076 | 11,418,607 | 1,554,714 |
+| [ML-DSA-44 parallel](docs/mldsa44-parallel.md) | 923,609 | 890,174 | 7,123,206 | 951,023 |
 | ML-DSA-65 raw | 8,322,209 | 8,288,691 | 66,307,765 | 8,514,300 |
 | ML-DSA-87 raw | 12,602,520 | 12,564,757 | 100,539,231 | 12,791,033 |
 | ML-DSA-87 registered | 5,495,577 | — | — | 5,688,187 |
@@ -148,13 +180,25 @@ blob is cheaper after the first call in these samples. Existing modes are unchan
 
 ## Application demos
 
+The [three-account simulation](docs/accounts44.md) moves 10 test ETH through
+three accounts with distinct ML-DSA-44 keys. A withdraws 6 ETH, B and C each
+withdraw 2 ETH, and the three account balances return to zero. Across three
+fresh stock Geth runs, the median cost including all eight deployments was
+22,351,254 gas. Each signed payment used 3,447 transaction bytes.
+
+[BridgeAccount44](demo/BridgeAccount44.sol) also supports funding the
+private ledger with native test ETH. Its typed deposit action binds the
+amount, ledger address and complete individual or pooled funding call to the
+account's ML-DSA-44 signature. The [bridge instructions](docs/accounts44.md#private-ledger-bridge)
+cover the same 10 ETH scenario with four private transfers.
+
 Set `PQ_PACKED_INVERSE=1` to use the optimized raw ML-DSA-87 verifier in
 the directory, escrow and vault demos. The raw profile verifies the complete
 public key on each call. [Compiler settings and tests](docs/mldsa-packed-inverse.md#forward-ntt-on-osaka)
 
-All demos passed with both signature profiles. They are adapter workloads,
-not separate products. The relayer/transaction envelope still uses normal
-EVM accounts.
+The directory, escrow and vault passed with raw ML-DSA-87, SLH-DSA and
+[parallel ML-DSA-44](docs/mldsa44-parallel.md#application-demos). The relayer
+uses an ordinary EVM account to pay gas.
 
 | Demo | Verified result | Full transaction gas, raw 87 / SLH-DSA |
 |---|---|---|

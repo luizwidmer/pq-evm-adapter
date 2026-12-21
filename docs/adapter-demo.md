@@ -5,19 +5,19 @@ From the repository on Windows x64 with Node 26:
 ```powershell
 npm ci --ignore-scripts
 npm run demo
+npm run demo -- ml-dsa-44
 npm run demo -- slh-dsa-sha2-128s
 npm test
 ```
 
-Both commands boot a fresh, stock Anvil Osaka node on loopback (chain ID 31337),
-deploy the same Solidity directory, and exercise the same off-chain envelope.
-The default demo uses the raw ML-DSA-87 implementation; the other uses the
-hash-based SLH-DSA-SHA2-128s implementation. The profile is pinned per directory,
-not selected by an incoming message and not a fallback. These profiles have
-different NIST security categories. Gas measurements are local samples, not
-bounds or an apples-to-apples security comparison. To use an existing compatible
-Anvil binary, set ANVIL_BIN to its executable path. No Python is needed for the
-demo; the full suite uses it for the ML-DSA-44 fixture.
+Each demo boots stock Anvil on Osaka on loopback (chain ID 31337),
+deploys the same Solidity directory and exercises the same off-chain envelope.
+The directory pins raw ML-DSA-87 by default. The other commands pin
+[parallel ML-DSA-44](mldsa44-parallel.md) or SLH-DSA-SHA2-128s. Each directory
+accepts only its chosen profile. These profiles target different security
+categories, so use the samples to compare local costs only. Set `ANVIL_BIN`
+to use an existing compatible executable. Install Python 3 for the ML-DSA-44
+demo and the full suite.
 
 1. The directory authority signs an ML-KEM-1024 key commitment. A separate local
    account relays it, and Solidity verifies the signature before updating state.
@@ -34,6 +34,8 @@ demo; the full suite uses it for the ML-DSA-44 fixture.
 | Directory authorization | Publish | Rotate | Revoke |
 |---|---:|---:|---:|
 | Raw ML-DSA-87 | 12,644,125 | 12,569,907 | 12,557,956 |
+| Packed ML-DSA-44 | 1,505,793 | 1,433,507 | 1,422,278 |
+| Parallel ML-DSA-44 | 970,221 | 896,058 | 887,589 |
 | SLH-DSA-SHA2-128s | 1,039,734 | 961,114 | 941,802 |
 
 Includes the relayer transaction and the on-chain signature check. Deployment

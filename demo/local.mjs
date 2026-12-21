@@ -1,16 +1,19 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { generateKeyPairSync, randomBytes, sign } from 'node:crypto';
+import { createPublicKey, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { anvilBin } from '../scripts/anvil-bin.mjs';
+import { runtimeInitcode } from '../scripts/mldsa44.mjs';
+import { fast44File, fast44Id, kernel44, prepareParallel44 } from '../scripts/parallel44.mjs';
 import { specializeMLDSA } from '../research/mldsa-hotspots.mjs';
 import { AbiCoder, ContractFactory, JsonRpcProvider, ZeroHash, getBytes, hexlify, keccak256 } from 'ethers';
 import solc from 'solc';
 import { KEM_SUITE, open, seal } from './envelope.mjs';
 import { demoEscrow } from './escrow.mjs';
 import { demoVault } from './vault.mjs';
+import { accountFile, demoAccounts } from './accounts.mjs';
 
 const chainId = 31337n;
 const root = new URL('../', import.meta.url);
@@ -22,18 +25,20 @@ const verifierFile = 'vendor/glaux/src/GlauxSlhVerifier.sol';
 const dirFile = 'contracts/framework/KEMKeyDirectory.sol';
 const escrowFile = 'contracts/framework/PQEscrow.sol';
 const vaultFile = 'contracts/framework/PQDeepVault.sol';
-const modes = ['ml-dsa-87', 'slh-dsa-sha2-128s'];
+const modes = ['ml-dsa-87', 'ml-dsa-44', 'slh-dsa-sha2-128s'];
 const args = process.argv.slice(2);
-const flow = ['escrow', 'vault'].includes(args[0]) ? args.shift() : 'directory';
-const mode = args[0] ?? modes[0];
+const flow = ['escrow', 'vault', 'accounts'].includes(args[0]) ? args.shift() : 'directory';
+const mode = args[0] ?? (flow === 'accounts' ? 'ml-dsa-44' : modes[0]);
+if (flow === 'accounts' && mode !== 'ml-dsa-44') throw new Error('The accounts demo uses ML-DSA-44.');
 const packedMLDSA = mode === 'ml-dsa-87' && process.env.PQ_PACKED_INVERSE === '1';
 if (args.length > 1 || !modes.includes(mode)) {
-  throw new Error('Usage: npm run demo, npm run demo:escrow or npm run demo:vault -- [ml-dsa-87|slh-dsa-sha2-128s]');
+  throw new Error('Usage: npm run demo, npm run demo:escrow or npm run demo:vault -- [' + modes.join('|') + ']');
 }
 
 function compile() {
   const read = file => readFileSync(new URL(file, root), 'utf8');
-  const sources = Object.fromEntries([{ directory: dirFile, escrow: escrowFile, vault: vaultFile }[flow], slhFile, rawFile, verifierFile].map(
+  const profiles = mode === 'ml-dsa-44' ? [fast44File] : [slhFile, rawFile, verifierFile];
+  const sources = Object.fromEntries([{ directory: dirFile, escrow: escrowFile, vault: vaultFile, accounts: accountFile }[flow], ...profiles].map(
     file => [file, { content: read(file) }]
   ));
   if (packedMLDSA) {
@@ -105,11 +110,18 @@ const node = spawn(anvilBin(), [
 ], { windowsHide: true, stdio: ['ignore', 'ignore', 'inherit'] });
 const provider = new JsonRpcProvider('http://127.0.0.1:' + port, Number(chainId), { staticNetwork: true });
 
-try {
-  await waitForChain(provider, node);
+async function runDemo() {
   const owner = await provider.getSigner(0);
   const relayer = await provider.getSigner(1);
   assert.notEqual(await owner.getAddress(), await relayer.getAddress());
+  if (flow === 'accounts') {
+    const report = await demoAccounts({
+      provider, owner, relayer, contracts, createKeys: () => generateKeyPairSync(mode),
+      replayPath: process.env.PQ_44_ACCOUNTS_REPLAY
+    });
+    console.log(JSON.stringify(report, null, 2));
+    return;
+  }
   async function deploy(file, name, ...args) {
     const { abi, evm } = contracts[file][name];
     return (await new ContractFactory(abi, '0x' + evm.bytecode.object, owner)
@@ -117,16 +129,28 @@ try {
   }
 
   const authority = generateKeyPairSync(mode);
-  const code = Buffer.concat([Buffer.from([0]), authority.publicKey.export({ format: 'raw-public' })]);
-  const length = code.length.toString(16).padStart(4, '0');
-  const keyReceipt = await (await owner.sendTransaction({
-    data: '0x61' + length + '600e60003961' + length + '6000f3' + code.toString('hex'), ...gas
-  })).wait();
-  assert.equal(keyReceipt.status, 1);
-  assert.equal(await provider.getCode(keyReceipt.contractAddress), hexlify(code));
+  const prepared = mode === 'ml-dsa-44' ? prepareParallel44(authority.publicKey) : undefined;
+  const code = prepared?.key ?? Buffer.concat([Buffer.from([0]), authority.publicKey.export({ format: 'raw-public' })]);
+  function authorize(message, signingKey = authority.privateKey) {
+    const sig = sign(null, message, signingKey);
+    if (!prepared) return sig;
+    const publicData = signingKey === authority.privateKey ? prepared : prepareParallel44(createPublicKey(signingKey));
+    return publicData.envelope(message, sig);
+  }
+  async function deployBytes(bytes) {
+    const receipt = await (await owner.sendTransaction({data: runtimeInitcode(bytes), ...gas})).wait();
+    assert.ok(receipt && receipt.status === 1 && receipt.contractAddress);
+    assert.equal(await provider.getCode(receipt.contractAddress), hexlify(bytes));
+    return receipt.contractAddress;
+  }
+  const key = await deployBytes(code);
 
   let profile;
-  if (mode === 'ml-dsa-87') {
+  if (mode === 'ml-dsa-44') {
+    profile = await deploy(fast44File, 'MLDSA44ParallelProfile', await deployBytes(kernel44()));
+    assert.equal(await profile.profileId(), fast44Id);
+    assert.equal(await profile.keyCodeLength(), BigInt(code.length));
+  } else if (mode === 'ml-dsa-87') {
     profile = await deploy(rawFile, 'MLDSA87RawProfile');
   } else {
     const engine = await deploy(verifierFile, 'GlauxSlhVerifier');
@@ -135,16 +159,16 @@ try {
   }
   async function configuration() {
     return [profile.target, await profile.profileId(), keccak256(await provider.getCode(profile.target)),
-      keyReceipt.contractAddress, keccak256(code), hexlify(randomBytes(32))];
+      key, keccak256(code), hexlify(randomBytes(32))];
   }
   if (flow === 'vault') {
     await demoVault({
-      provider, gas, mode, authority: authority.privateKey,
+      provider, gas, mode, authorize,
       deployVault: async (from) => deploy(vaultFile, 'PQDeepVault', ...await configuration(), from)
     });
   } else if (flow === 'escrow') {
     await demoEscrow({
-      provider, gas, mode, authority: authority.privateKey,
+      provider, gas, mode, authorize,
       deployEscrow: async (...terms) => deploy(escrowFile, 'PQEscrow', ...await configuration(), ...terms)
     });
   } else {
@@ -158,7 +182,7 @@ try {
     const deadline = BigInt((await provider.getBlock('latest')).timestamp) + 600n;
     async function submit(nonce, action) {
       const preimage = getBytes(await directory.signingMessage(nonce, deadline, action));
-      const signature = sign(null, preimage, authority.privateKey);
+      const signature = authorize(preimage);
       const receipt = await (await directory.execute(nonce, deadline, action, signature, gas)).wait();
       assert.equal(receipt.status, 1);
       return receipt;
@@ -192,6 +216,11 @@ try {
         'new recipient key decrypted', 'revoked record unavailable']
     }, null, 2));
   }
+}
+
+try {
+  await waitForChain(provider, node);
+  await runDemo();
 } finally {
   provider.destroy();
   if (node.exitCode === null) node.kill();

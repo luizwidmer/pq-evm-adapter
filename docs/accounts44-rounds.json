@@ -1,0 +1,2081 @@
+{
+  "compactPayment": {
+    "client": "Geth/v1.17.10-stable/linux-amd64/go1.25.14",
+    "fork": "Osaka",
+    "chainId": 31337,
+    "profile": "ML-DSA-44/Fireblocks/parallel/v1",
+    "wallets": {
+      "A": "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc",
+      "B": "0xf3c5ca6159327ff3b0314ec3859d7ba1aaaafbc9",
+      "C": "0x18f472424ef142a830c2be245fe746e186cd1adf"
+    },
+    "accounts": {
+      "A": "0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9",
+      "B": "0x5fc8d32690cc91d4c39d9d3abcbd16989f875707",
+      "C": "0xa513e6e4b8f2a923d98304ec87f64353c4d5c853"
+    },
+    "depositedETH": 10,
+    "withdrawnETH": {
+      "A": 6,
+      "B": 2,
+      "C": 2
+    },
+    "remainingETH": 0,
+    "feesWei": {
+      "deployer": "27603744346817424",
+      "A": "30390915961506",
+      "relay": "7795993157011954"
+    },
+    "totalFeeWei": "35430128419790884",
+    "gas": {
+      "sharedVerifier": 5156194,
+      "threeAccounts": 11669946,
+      "deposit": 22479,
+      "transfers": 3653804,
+      "withdrawals": 2745690,
+      "total": 23248113
+    },
+    "receipts": [
+      {
+        "name": "ParallelKernel",
+        "address": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+        "transactionHash": "0x9886d1b20dbc3e5078ae59f0ec199feb52c0bba8f30638807498f375bc815f9e",
+        "block": 1,
+        "blockHash": "0x483d2e89117478b0924a32c90a0519a83584c6fb587ceec7714124d78469f3f7",
+        "admitted": true,
+        "status": 1,
+        "signedBytes": 10853,
+        "gasUsed": 2349826,
+        "payer": "deployer",
+        "effectiveGasPriceWei": "1875000000",
+        "feeWei": "4405923750000000",
+        "codeBytes": 10748,
+        "codeHash": "0x3ade9f9442727a3857f4aaacc783e25b7bee75c34d8a0e255a30deb774265aec"
+      },
+      {
+        "name": "MLDSA44ParallelProfile",
+        "address": "0xe7f1725e7734ce288f8367e1bb143e90bb3f0512",
+        "transactionHash": "0x537f2c63533e8db06c2c6af482e09a2f9b385cf99b67589f6a3592f29f8cc5dc",
+        "block": 2,
+        "blockHash": "0xa552dcf17c00cc2d6a785cd3fc184bfc54700eba5ceae8b1efeca70d62f234d9",
+        "admitted": true,
+        "status": 1,
+        "signedBytes": 13276,
+        "gasUsed": 2806368,
+        "payer": "deployer",
+        "effectiveGasPriceWei": "1782742434",
+        "feeWei": "5003031319019712",
+        "codeBytes": 12921,
+        "codeHash": "0xc103432450922615864270cf1b1fc61799ab35e906e237f4614f463cafecb651"
+      },
+      {
+        "name": "KeyA",
+        "address": "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0",
+        "transactionHash": "0xdd55a0e93789846bb32804aad334ec99e5d93ae3b1fa2e321d58a44ab541f93a",
+        "block": 3,
+        "blockHash": "0x2aaccd36e55737463bf6c6b6475a88221955ae908254d0fae38678e1c446491d",
+        "admitted": true,
+        "status": 1,
+        "signedBytes": 14890,
+        "gasUsed": 3250066,
+        "payer": "deployer",
+        "effectiveGasPriceWei": "1703169460",
+        "feeWei": "5535413154184360",
+        "codeBytes": 14785,
+        "codeHash": "0xb2dc0a68278c083ecdbe10cc3962fa1407a0595aaa793d7bd75eeb839321d150"
+      },
+      {
+        "name": "AccountA",
+        "address": "0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9",
+        "transactionHash": "0xfbc8bdeb05d999dd66939831984d37a72f8bc124794d5d2ad6f54c49ea78424d",
+        "block": 4,
+        "blockHash": "0xf5e365fdd1cdeadc6adb6a55c2e4d21a4eb3ee2d136f5b518223c43b831ec9c9",
+        "admitted": true,
+        "status": 1,
+        "signedBytes": 3639,
+        "gasUsed": 639836,
+        "payer": "deployer",
+        "effectiveGasPriceWei": "1634262155",
+        "feeWei": "1045659760206580",
+        "codeBytes": 2653,
+        "codeHash": "0x1d45c5be9a0fad8534c207e7f76034d52f7c4b59f77f45811787ef4a417b7bfb"
+      },
+      {
+        "name": "KeyB",
+        "address": "0xdc64a140aa3e981100a9beca4e685f962f0cf6c9",
+        "transactionHash": "0xce9604cc21750d45332ac4cb95e4baa0c0454eec2a24cc42ff46deffb9eb9bcb",
+        "block": 5,
+        "blockHash": "0x038b718426d85b5bf8a9a76cd66456fed8a29d5233463faea3a79f2139da7782",
+        "admitted": true,
+        "status": 1,
+        "signedBytes": 14890,
+        "gasUsed": 3250222,
+        "payer": "deployer",
+        "effectiveGasPriceWei": "1558348073",
+        "feeWei": "5064977190522206",
+        "codeBytes": 14785,
+        "codeHash": "0x491afc5c88d8919a29d2d1cddffc3f741831d1aef1db64e3818da94a2208b751"
+      },
+      {
+        "name": "AccountB",
+        "address": "0x5fc8d32690cc91d4c39d9d3abcbd16989f875707",
+        "transactionHash": "0x58722ac27e6f2aa18055e191b0a0e89bef443607ee6d4977eef8f817d3a87254",
+        "block": 6,
+        "blockHash": "0x118272ee4c61b4a119831d3bb32c9071659fb12c2d73cd09091acf099110d47b",
+        "admitted": true,
+        "status": 1,
+        "signedBytes": 3639,
+        "gasUsed": 639824,
+        "payer": "deployer",
+        "effectiveGasPriceWei": "1503603902",
+        "feeWei": "962041862993248",
+        "codeBytes": 2653,
+        "codeHash": "0x44be146f5ab15ab31043c7af9065607ce5efcbfc90b8b480a5fc37ab7fe4074f"
+      },
+      {
+        "name": "KeyC",
+        "address": "0x0165878a594ca255338adfa4d48449f69242eb8f",
+        "transactionHash": "0xa19ad1472a7cbdfef07b5dada7bacfcbfc3cd66fbc00de17d21d7cf098212b0c",
+        "block": 7,
+        "blockHash": "0x84ef4754631af1d654f3aa9c736de12a62886bd83d5046b97039cfae2d0e3a0c",
+        "admitted": true,
+        "status": 1,
+        "signedBytes": 14890,
+        "gasUsed": 3250174,
+        "payer": "deployer",
+        "effectiveGasPriceWei": "1443322885",
+        "feeWei": "4691050514431990",
+        "codeBytes": 14785,
+        "codeHash": "0xe200c6d22384b851ba4162294c01b725bed0a0fad07815939a094691e7b7e914"
+      },
+      {
+        "name": "AccountC",
+        "address": "0xa513e6e4b8f2a923d98304ec87f64353c4d5c853",
+        "transactionHash": "0xbf178580e19bfe548aaf0ed97f961b3be6315b090a2e284874da38d8b4f32259",
+        "block": 8,
+        "blockHash": "0x42ea4b917f7f7d2f917254c25a7673eefbc1439ab3779b7aee2f9507bf62ce5d",
+        "admitted": true,
+        "status": 1,
+        "signedBytes": 3639,
+        "gasUsed": 639824,
+        "payer": "deployer",
+        "effectiveGasPriceWei": "1399833072",
+        "feeWei": "895646795459328",
+        "codeBytes": 2653,
+        "codeHash": "0x9dae22227286f729b8a76e94d9234358a733498c5e14f928222046ff0d872762"
+      },
+      {
+        "name": "deposit-A",
+        "address": "0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9",
+        "transactionHash": "0x8e073c270e25fe5991d7b2814cb637da344dd0a5586fd41b27021064e23843f4",
+        "block": 9,
+        "blockHash": "0xe1d4c4364745eda74c77bf366be072dd594685087d56a466e3596375544fca9b",
+        "admitted": true,
+        "status": 1,
+        "signedBytes": 119,
+        "gasUsed": 22479,
+        "payer": "A",
+        "effectiveGasPriceWei": "1351969214",
+        "feeWei": "30390915961506",
+        "heldETH": {
+          "A": 10,
+          "B": 0,
+          "C": 0
+        },
+        "withdrawnETH": {
+          "A": 0,
+          "B": 0,
+          "C": 0
+        },
+        "nonces": {
+          "A": 0,
+          "B": 0,
+          "C": 0
+        },
+        "eventMatched": true
+      },
+      {
+        "name": "A-B",
+        "address": "0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9",
+        "transactionHash": "0x4d961bd7732779f1120025e586cab075e030ffd94c06b0912dcadd1772ed20a2",
+        "block": 10,
+        "blockHash": "0xb37b5a99a7f2448690194f41b43469767318e807ae1ee617302ed08099ceb477",
+        "admitted": true,
+        "status": 1,
+        "signedBytes": 3447,
+        "gasUsed": 917483,
+        "payer": "relay",
+        "effectiveGasPriceWei": "1308038419",
+        "feeWei": "1200103012779377",
+        "heldETH": {
+          "A": 7,
+          "B": 3,
+          "C": 0
+        },
+        "withdrawnETH": {
+          "A": 0,
+          "B": 0,
+          "C": 0
+        },
+        "nonces": {
+          "A": 1,
+          "B": 0,
+          "C": 0
+        },
+        "eventMatched": true
+      },
+      {
+        "name": "A-C",
+        "address": "0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9",
+        "transactionHash": "0x75c5dd122667417ff7736c25532ee10e9e4ee897be321925215940e2841acb32",
+        "block": 11,
+        "blockHash": "0x36b4c60e7539fed30601e4629e2f4bd0d48e22ccbbc019a7cf91c6369acf835d",
+        "admitted": true,
+        "status": 1,
+        "signedBytes": 3447,
+        "gasUsed": 899599,
+        "payer": "relay",
+        "effectiveGasPriceWei": "1271865908",
+        "feeWei": "1144169298970892",
+        "heldETH": {
+          "A": 4,
+          "B": 3,
+          "C": 3
+        },
+        "withdrawnETH": {
+          "A": 0,
+          "B": 0,
+          "C": 0
+        },
+        "nonces": {
+          "A": 2,
+          "B": 0,
+          "C": 0
+        },
+        "eventMatched": true
+      },
+      {
+        "name": "B-C",
+        "address": "0x5fc8d32690cc91d4c39d9d3abcbd16989f875707",
+        "transactionHash": "0x018bc9d646bf335b18c33d003792944c7a46c97dcb3059bf250efedc40f5abad",
+        "block": 12,
+        "blockHash": "0x59431037c09f1993b827e7bd282ef9ebe0c86f6e42ac4034f3ede5bbfc778738",
+        "admitted": true,
+        "status": 1,
+        "signedBytes": 3447,
+        "gasUsed": 918254,
+        "payer": "relay",
+        "effectiveGasPriceWei": "1239898991",
+        "feeWei": "1138542208081714",
+        "heldETH": {
+          "A": 4,
+          "B": 2,
+          "C": 4
+        },
+        "withdrawnETH": {
+          "A": 0,
+          "B": 0,
+          "C": 0
+        },
+        "nonces": {
+          "A": 2,
+          "B": 1,
+          "C": 0
+        },
+        "eventMatched": true
+      },
+      {
+        "name": "C-A",
+        "address": "0xa513e6e4b8f2a923d98304ec87f64353c4d5c853",
+        "transactionHash": "0x8183a0c97e59dbaaefb8be993bc32e1c06fbf9cad7e0ac439d9f148c4acf0fcb",
+        "block": 13,
+        "blockHash": "0x7119f650391bace1daf3f95919748446dc1533c926fd4cf95a4b6cdc726c23f5",
+        "admitted": true,
+        "status": 1,
+        "signedBytes": 3447,
+        "gasUsed": 918468,
+        "payer": "relay",
+        "effectiveGasPriceWei": "1211725977",
+        "feeWei": "1112931534643236",
+        "heldETH": {
+          "A": 6,
+          "B": 2,
+          "C": 2
+        },
+        "withdrawnETH": {
+          "A": 0,
+          "B": 0,
+          "C": 0
+        },
+        "nonces": {
+          "A": 2,
+          "B": 1,
+          "C": 1
+        },
+        "eventMatched": true
+      },
+      {
+        "name": "withdraw-A",
+        "address": "0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9",
+        "transactionHash": "0x7737907205f6fa1a82dcf528bfa5df51b835a8f19a8ad6798b9ea1fdd1519c0b",
+        "block": 14,
+        "blockHash": "0x84d37b6a4f4c46796ff502e36427938974d4294dfd3d6dc9384b47de0c1ece5d",
+        "admitted": true,
+        "status": 1,
+        "signedBytes": 3447,
+        "gasUsed": 897727,
+        "payer": "relay",
+        "effectiveGasPriceWei": "1186860328",
+        "feeWei": "1065476561674456",
+        "heldETH": {
+          "A": 0,
+          "B": 2,
+          "C": 2
+        },
+        "withdrawnETH": {
+          "A": 6,
+          "B": 0,
+          "C": 0
+        },
+        "nonces": {
+          "A": 3,
+          "B": 1,
+          "C": 1
+        },
+        "eventMatched": true
+      },
+      {
+        "name": "withdraw-B",
+        "address": "0x5fc8d32690cc91d4c39d9d3abcbd16989f875707",
+        "transactionHash": "0x318abdaf4d46bff0b3f8b67dcbdf84dd5a3a0c693605da995ca0035129bb7db4",
+        "block": 15,
+        "blockHash": "0xed670b859de272db0cd75daf30fcc48b7613b45d28a74df7174c892c4f30fa3d",
+        "admitted": true,
+        "status": 1,
+        "signedBytes": 3447,
+        "gasUsed": 923965,
+        "payer": "relay",
+        "effectiveGasPriceWei": "1164881729",
+        "feeWei": "1076309946735485",
+        "heldETH": {
+          "A": 0,
+          "B": 0,
+          "C": 2
+        },
+        "withdrawnETH": {
+          "A": 6,
+          "B": 2,
+          "C": 0
+        },
+        "nonces": {
+          "A": 3,
+          "B": 2,
+          "C": 1
+        },
+        "eventMatched": true
+      },
+      {
+        "name": "withdraw-C",
+        "address": "0xa513e6e4b8f2a923d98304ec87f64353c4d5c853",
+        "transactionHash": "0xc4f6b250aa748719f5a319750a4912f0a7e19b635a8817eaab0c579adb3bcea9",
+        "block": 16,
+        "blockHash": "0xa5a5ac3aa8454ac73a1fbec38e853d64c4cd63043139e0a6be41e1546d70f76d",
+        "admitted": true,
+        "status": 1,
+        "signedBytes": 3447,
+        "gasUsed": 923998,
+        "payer": "relay",
+        "effectiveGasPriceWei": "1145522603",
+        "feeWei": "1058460594126794",
+        "heldETH": {
+          "A": 0,
+          "B": 0,
+          "C": 0
+        },
+        "withdrawnETH": {
+          "A": 6,
+          "B": 2,
+          "C": 2
+        },
+        "nonces": {
+          "A": 3,
+          "B": 2,
+          "C": 2
+        },
+        "eventMatched": true
+      }
+    ]
+  },
+  "optimizedHelperTrial": {
+    "client": "Geth/v1.17.10-stable/linux-amd64/go1.25.14",
+    "fork": "Osaka",
+    "chainId": 31337,
+    "profile": "ML-DSA-44/Fireblocks/parallel/v1",
+    "wallets": {
+      "A": "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc",
+      "B": "0x35f2c0fdf60e22b06e5b298ee5efe7d027f3e1df",
+      "C": "0xbafddde9f3cd69588f08080bdde5c45192f0255c"
+    },
+    "accounts": {
+      "A": "0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9",
+      "B": "0x5fc8d32690cc91d4c39d9d3abcbd16989f875707",
+      "C": "0xa513e6e4b8f2a923d98304ec87f64353c4d5c853"
+    },
+    "depositedETH": 10,
+    "withdrawnETH": {
+      "A": 6,
+      "B": 2,
+      "C": 2
+    },
+    "remainingETH": 0,
+    "feesWei": {
+      "deployer": "25997189211509368",
+      "A": "30330443652555",
+      "relay": "7694134737658402"
+    },
+    "totalFeeWei": "33721654392820325",
+    "gas": {
+      "sharedVerifier": 4334915,
+      "threeAccounts": 11669946,
+      "deposit": 22479,
+      "transfers": 3609402,
+      "withdrawals": 2715498,
+      "total": 22352240
+    },
+    "receipts": [
+      {
+        "name": "ParallelKernel",
+        "address": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+        "transactionHash": "0x200e6137bb38dfe412579fcf51d75996b4d2e6b7062705393acab8640e12e989",
+        "block": 1,
+        "blockHash": "0xe3bf91a03313cb93a312858ced4ef51b73d90b320c96ef972699999afa554f82",
+        "admitted": true,
+        "status": 1,
+        "signedBytes": 7002,
+        "gasUsed": 1528547,
+        "payer": "deployer",
+        "effectiveGasPriceWei": "1875000000",
+        "feeWei": "2866025625000000",
+        "codeBytes": 6897,
+        "codeHash": "0x308a85a0036db31739493d0849717dd61644b679d3ea7719f3c85657744520ff"
+      },
+      {
+        "name": "MLDSA44ParallelProfile",
+        "address": "0xe7f1725e7734ce288f8367e1bb143e90bb3f0512",
+        "transactionHash": "0x077e5f51a9daa8e1d29fc1432f4223ef5e08023a9daf0cb0eaa10314901494c9",
+        "block": 2,
+        "blockHash": "0x33e5b17b3f790229054ef8f386314a3e655f9ac7d9e97fef488d113a6138e5fd",
+        "admitted": true,
+        "status": 1,
+        "signedBytes": 13276,
+        "gasUsed": 2806368,
+        "payer": "deployer",
+        "effectiveGasPriceWei": "1776759783",
+        "feeWei": "4986241798698144",
+        "codeBytes": 12921,
+        "codeHash": "0xc8c777d01fe8ce5de17f44d43fbdd73bbb0ffdf4add215489da29719de8f94da"
+      },
+      {
+        "name": "KeyA",
+        "address": "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0",
+        "transactionHash": "0x84e35d4c75ff796edec77558224ba851efa8290eeb88e8cae79b026d3b7e342a",
+        "block": 3,
+        "blockHash": "0x98c92ca240fa8d56707b634455f5fba562d7822ce28d44dcb4abc5abc38008f9",
+        "admitted": true,
+        "status": 1,
+        "signedBytes": 14890,
+        "gasUsed": 3250162,
+        "payer": "deployer",
+        "effectiveGasPriceWei": "1697795000",
+        "feeWei": "5518108792790000",
+        "codeBytes": 14785,
+        "codeHash": "0xd95de26448df8a87ad165cf8c3f3eb053c8601d8ec14cd1fc865ca2d1d13d81a"
+      },
+      {
+        "name": "AccountA",
+        "address": "0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9",
+        "transactionHash": "0x5f13bc64e0ffbd34cf3802c93bbfffa270c44b5b5514004f28ed9e4f6c4acac6",
+        "block": 4,
+        "blockHash": "0xd2fa7e7fa347575b9a1730289229581f2e752d7827d13e43e98f7f345ed9576e",
+        "admitted": true,
+        "status": 1,
+        "signedBytes": 3639,
+        "gasUsed": 639824,
+        "payer": "deployer",
+        "effectiveGasPriceWei": "1629414923",
+        "feeWei": "1042538773693552",
+        "codeBytes": 2653,
+        "codeHash": "0xfec2fa5d7d222d51eb88b52f08c4925b1b48bb96cf886acc5eadc3206b7ed49c"
+      },
+      {
+        "name": "KeyB",
+        "address": "0xdc64a140aa3e981100a9beca4e685f962f0cf6c9",
+        "transactionHash": "0x0ef766e21a93a72a8cb90104e159d89bd196c8fd3515960d582b2e05b0f01eff",
+        "block": 5,
+        "blockHash": "0xa690b173ff806576b88466b3a16c65141be96b776f9704f38ca824ae91b3bcc7",
+        "admitted": true,
+        "status": 1,
+        "signedBytes": 14890,
+        "gasUsed": 3250054,
+        "payer": "deployer",
+        "effectiveGasPriceWei": "1554080938",
+        "feeWei": "5050846968870652",
+        "codeBytes": 14785,
+        "codeHash": "0xf8594b6eecfefc912071a543603359fb12e389136bb07e434e0ef1d2dda0278e"
+      },
+      {
+        "name": "AccountB",
+        "address": "0x5fc8d32690cc91d4c39d9d3abcbd16989f875707",
+        "transactionHash": "0xe9b6b1abf8734ab4add6c87f81ed046db718dcdcb9ed0a28b49de426054869ae",
+        "block": 6,
+        "blockHash": "0x1558f4252115193f8ed311a75c7c281dcda425bbdf551405aaea4ea023abce6b",
+        "admitted": true,
+        "status": 1,
+        "signedBytes": 3639,
+        "gasUsed": 639824,
+        "payer": "deployer",
+        "effectiveGasPriceWei": "1499754373",
+        "feeWei": "959578841950352",
+        "codeBytes": 2653,
+        "codeHash": "0xa13839b19b6c900e57f6f4595d81907a22709d6fdcd0ab9fb43c0db8da0025ac"
+      },
+      {
+        "name": "KeyC",
+        "address": "0x0165878a594ca255338adfa4d48449f69242eb8f",
+        "transactionHash": "0x92e3e3b78a7422bf095a626bb16328003b3086a751132e0e7ffbf5b7be21c363",
+        "block": 7,
+        "blockHash": "0xe22842e7c58d07d795644b99aea264861e25efe87aa58ddb77657b204d702438",
+        "admitted": true,
+        "status": 1,
+        "signedBytes": 14890,
+        "gasUsed": 3250246,
+        "payer": "deployer",
+        "effectiveGasPriceWei": "1439934142",
+        "feeWei": "4680140185298932",
+        "codeBytes": 14785,
+        "codeHash": "0x894c7db590e7f953b25f9c906ebf28276b0e7dfc11679de9ff0ffa8f91bedecc"
+      },
+      {
+        "name": "AccountC",
+        "address": "0xa513e6e4b8f2a923d98304ec87f64353c4d5c853",
+        "transactionHash": "0xb05e11d11273445635d7a1f65b84ad381354a2974e9a3d902ad695bf34c97191",
+        "block": 8,
+        "blockHash": "0x58189f32f708c52d252a14c8ef0c968a4e21897638f0d88ed9de47ac23511050",
+        "admitted": true,
+        "status": 1,
+        "signedBytes": 3639,
+        "gasUsed": 639836,
+        "payer": "deployer",
+        "effectiveGasPriceWei": "1396777026",
+        "feeWei": "893708225207736",
+        "codeBytes": 2653,
+        "codeHash": "0xfb8b9d4896738c8ffb2dbc132f37db5488ee11a8880f4ca7f0c722cebdcf6a1f"
+      },
+      {
+        "name": "deposit-A",
+        "address": "0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9",
+        "transactionHash": "0xb2cb1e7d629d878057de75d5c5b97d83455337cd48a92246ffe551e34735e568",
+        "block": 9,
+        "blockHash": "0xd3a5a770230716aa942c5448c3e656979099d253eada67ccb7363fa57d2fd3eb",
+        "admitted": true,
+        "status": 1,
+        "signedBytes": 119,
+        "gasUsed": 22479,
+        "payer": "A",
+        "effectiveGasPriceWei": "1349279045",
+        "feeWei": "30330443652555",
+        "heldETH": {
+          "A": 10,
+          "B": 0,
+          "C": 0
+        },
+        "withdrawnETH": {
+          "A": 0,
+          "B": 0,
+          "C": 0
+        },
+        "nonces": {
+          "A": 0,
+          "B": 0,
+          "C": 0
+        },
+        "eventMatched": true
+      },
+      {
+        "name": "A-B",
+        "address": "0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9",
+        "transactionHash": "0x704478071ecd092bc624367c59e72008f0b08341c84523be8a08b26b11880713",
+        "block": 10,
+        "blockHash": "0xb094ec18727093759817a7702418069217676c2ef7c011643c2251e0da34957e",
+        "admitted": true,
+        "status": 1,
+        "signedBytes": 3447,
+        "gasUsed": 906174,
+        "payer": "relay",
+        "effectiveGasPriceWei": "1305684021",
+        "feeWei": "1183176912045654",
+        "heldETH": {
+          "A": 7,
+          "B": 3,
+          "C": 0
+        },
+        "withdrawnETH": {
+          "A": 0,
+          "B": 0,
+          "C": 0
+        },
+        "nonces": {
+          "A": 1,
+          "B": 0,
+          "C": 0
+        },
+        "eventMatched": true
+      },
+      {
+        "name": "A-C",
+        "address": "0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9",
+        "transactionHash": "0x690b1e7d00582be712c508901d18f101a01244dbabce56de8630a8d6e5a831d4",
+        "block": 11,
+        "blockHash": "0xba49c780fd5c1fc7f7d9db460a587053dbd6c965f3524ff793a09ae23eb2003e",
+        "admitted": true,
+        "status": 1,
+        "signedBytes": 3447,
+        "gasUsed": 890948,
+        "payer": "relay",
+        "effectiveGasPriceWei": "1269759456",
+        "feeWei": "1131289647804288",
+        "heldETH": {
+          "A": 4,
+          "B": 3,
+          "C": 3
+        },
+        "withdrawnETH": {
+          "A": 0,
+          "B": 0,
+          "C": 0
+        },
+        "nonces": {
+          "A": 2,
+          "B": 0,
+          "C": 0
+        },
+        "eventMatched": true
+      },
+      {
+        "name": "B-C",
+        "address": "0x5fc8d32690cc91d4c39d9d3abcbd16989f875707",
+        "transactionHash": "0xefdf9b75e9c5afdd3ac5afa4e5a83c09cfe506d2980625e804ce98bba1c8b155",
+        "block": 12,
+        "blockHash": "0xfaa0b137934e44a440949a0981126476da987f3f629eb1d5d348e79ee064281c",
+        "admitted": true,
+        "status": 1,
+        "signedBytes": 3447,
+        "gasUsed": 905990,
+        "payer": "relay",
+        "effectiveGasPriceWei": "1238020983",
+        "feeWei": "1121634630388170",
+        "heldETH": {
+          "A": 4,
+          "B": 2,
+          "C": 4
+        },
+        "withdrawnETH": {
+          "A": 0,
+          "B": 0,
+          "C": 0
+        },
+        "nonces": {
+          "A": 2,
+          "B": 1,
+          "C": 0
+        },
+        "eventMatched": true
+      },
+      {
+        "name": "C-A",
+        "address": "0xa513e6e4b8f2a923d98304ec87f64353c4d5c853",
+        "transactionHash": "0x939f6649ac1cafc33e161db8f7fd5b82f90a8c9e0ad3331e7734accc6d2c0b1a",
+        "block": 13,
+        "blockHash": "0x9a1ddb88c6e0227366c6df611a1ac8f8e0db0359ef678194e490f2ca4073e76d",
+        "admitted": true,
+        "status": 1,
+        "signedBytes": 3447,
+        "gasUsed": 906290,
+        "payer": "relay",
+        "effectiveGasPriceWei": "1210044474",
+        "feeWei": "1096651206341460",
+        "heldETH": {
+          "A": 6,
+          "B": 2,
+          "C": 2
+        },
+        "withdrawnETH": {
+          "A": 0,
+          "B": 0,
+          "C": 0
+        },
+        "nonces": {
+          "A": 2,
+          "B": 1,
+          "C": 1
+        },
+        "eventMatched": true
+      },
+      {
+        "name": "withdraw-A",
+        "address": "0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9",
+        "transactionHash": "0x8f910d2b25831fc04b6efa8743a32524934edc83cd6d2e6877e62bf24ceb1766",
+        "block": 14,
+        "blockHash": "0xc24ee5a449459310b0f95e11d431faa173ae6454331e84924b40e76f5d37edc1",
+        "admitted": true,
+        "status": 1,
+        "signedBytes": 3447,
+        "gasUsed": 887709,
+        "payer": "relay",
+        "effectiveGasPriceWei": "1185355257",
+        "feeWei": "1052250529836213",
+        "heldETH": {
+          "A": 0,
+          "B": 2,
+          "C": 2
+        },
+        "withdrawnETH": {
+          "A": 6,
+          "B": 0,
+          "C": 0
+        },
+        "nonces": {
+          "A": 3,
+          "B": 1,
+          "C": 1
+        },
+        "eventMatched": true
+      },
+      {
+        "name": "withdraw-B",
+        "address": "0x5fc8d32690cc91d4c39d9d3abcbd16989f875707",
+        "transactionHash": "0x550c33cc2755ec3886f71ee60b3b8cb817c9c871bc03a9cc8d90366680baf9a0",
+        "block": 15,
+        "blockHash": "0x54dddaae284a085c56bbacce4ab4ae32483630d0d243460c9488a5e7fd62f6c8",
+        "admitted": true,
+        "status": 1,
+        "signedBytes": 3447,
+        "gasUsed": 913381,
+        "payer": "relay",
+        "effectiveGasPriceWei": "1163538421",
+        "feeWei": "1062753886511401",
+        "heldETH": {
+          "A": 0,
+          "B": 0,
+          "C": 2
+        },
+        "withdrawnETH": {
+          "A": 6,
+          "B": 2,
+          "C": 0
+        },
+        "nonces": {
+          "A": 3,
+          "B": 2,
+          "C": 1
+        },
+        "eventMatched": true
+      },
+      {
+        "name": "withdraw-C",
+        "address": "0xa513e6e4b8f2a923d98304ec87f64353c4d5c853",
+        "transactionHash": "0x2ae8fc10dc44edce8049f9df53948d5da1692e8bec0187b595fa47298991d7d8",
+        "block": 16,
+        "blockHash": "0x5d419307d8ad65bdc59db9784f464c3c69e75f4686d09c747385f873a206419e",
+        "admitted": true,
+        "status": 1,
+        "signedBytes": 3447,
+        "gasUsed": 914408,
+        "payer": "relay",
+        "effectiveGasPriceWei": "1144322802",
+        "feeWei": "1046377924731216",
+        "heldETH": {
+          "A": 0,
+          "B": 0,
+          "C": 0
+        },
+        "withdrawnETH": {
+          "A": 6,
+          "B": 2,
+          "C": 2
+        },
+        "nonces": {
+          "A": 3,
+          "B": 2,
+          "C": 2
+        },
+        "eventMatched": true
+      }
+    ]
+  },
+  "final": [
+    {
+      "client": "Geth/v1.17.10-stable/linux-amd64/go1.25.14",
+      "fork": "Osaka",
+      "chainId": 31337,
+      "profile": "ML-DSA-44/Fireblocks/parallel/v1",
+      "wallets": {
+        "A": "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc",
+        "B": "0x2cff4c6a9f3ee4c81da39cb732cfa55e364e88d1",
+        "C": "0xf6eef41e89ced0f909a6166a98066fd350c30a86"
+      },
+      "accounts": {
+        "A": "0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9",
+        "B": "0x5fc8d32690cc91d4c39d9d3abcbd16989f875707",
+        "C": "0xa513e6e4b8f2a923d98304ec87f64353c4d5c853"
+      },
+      "depositedETH": 10,
+      "withdrawnETH": {
+        "A": 6,
+        "B": 2,
+        "C": 2
+      },
+      "remainingETH": 0,
+      "feesWei": {
+        "deployer": "25997252358209206",
+        "A": "30330446282598",
+        "relay": "7692768873852829"
+      },
+      "totalFeeWei": "33720351678344633",
+      "gas": {
+        "sharedVerifier": 4334915,
+        "threeAccounts": 11669982,
+        "deposit": 22479,
+        "transfers": 3608651,
+        "withdrawals": 2715227,
+        "total": 22351254
+      },
+      "receipts": [
+        {
+          "name": "ParallelKernel",
+          "address": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+          "transactionHash": "0x200e6137bb38dfe412579fcf51d75996b4d2e6b7062705393acab8640e12e989",
+          "block": 1,
+          "blockHash": "0x1b3f12dc54fe77fe8a1c3288647b286e4862329e2e5da189b91dc664a08513ed",
+          "admitted": true,
+          "status": 1,
+          "signedBytes": 7002,
+          "gasUsed": 1528547,
+          "payer": "deployer",
+          "effectiveGasPriceWei": "1875000000",
+          "feeWei": "2866025625000000",
+          "codeBytes": 6897,
+          "codeHash": "0x308a85a0036db31739493d0849717dd61644b679d3ea7719f3c85657744520ff"
+        },
+        {
+          "name": "MLDSA44ParallelProfile",
+          "address": "0xe7f1725e7734ce288f8367e1bb143e90bb3f0512",
+          "transactionHash": "0x077e5f51a9daa8e1d29fc1432f4223ef5e08023a9daf0cb0eaa10314901494c9",
+          "block": 2,
+          "blockHash": "0x988e259f618c659f6e998a58281216a7a22350e1593091bad218382a1d555866",
+          "admitted": true,
+          "status": 1,
+          "signedBytes": 13276,
+          "gasUsed": 2806368,
+          "payer": "deployer",
+          "effectiveGasPriceWei": "1776759783",
+          "feeWei": "4986241798698144",
+          "codeBytes": 12921,
+          "codeHash": "0xc8c777d01fe8ce5de17f44d43fbdd73bbb0ffdf4add215489da29719de8f94da"
+        },
+        {
+          "name": "KeyA",
+          "address": "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0",
+          "transactionHash": "0xb99e287cd0d61213308e7c9a32f9fbf72bd80c9b3e3d29ca4adad9473e8e9a5f",
+          "block": 3,
+          "blockHash": "0x87299e63ad98f5db9442453dde53f7a233c9d7e4c7d2875437a11332f6f809c2",
+          "admitted": true,
+          "status": 1,
+          "signedBytes": 14890,
+          "gasUsed": 3250078,
+          "payer": "deployer",
+          "effectiveGasPriceWei": "1697795000",
+          "feeWei": "5517966178010000",
+          "codeBytes": 14785,
+          "codeHash": "0x592a5d26a7913af72098afc18300208102568e1185a2026a1ad1bf310abcc970"
+        },
+        {
+          "name": "AccountA",
+          "address": "0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9",
+          "transactionHash": "0x11342bdec623b23c2007cf73bf36e7cddeae632580b9d6cda1c28efd9db1e7e1",
+          "block": 4,
+          "blockHash": "0x93722b7c17935e5329f9c3455fbdc2b2336141fe996ae2500e8032b00ebe2971",
+          "admitted": true,
+          "status": 1,
+          "signedBytes": 3639,
+          "gasUsed": 639824,
+          "payer": "deployer",
+          "effectiveGasPriceWei": "1629414436",
+          "feeWei": "1042538462099264",
+          "codeBytes": 2653,
+          "codeHash": "0xfeeab817d4806211d7ee0d474135af33cd727b11a3906b4c60830eb5145ce569"
+        },
+        {
+          "name": "KeyB",
+          "address": "0xdc64a140aa3e981100a9beca4e685f962f0cf6c9",
+          "transactionHash": "0x3e8ad7f6191d8a25ce155398b303482d4932d34e3c5d05c516d9fb11fd157e45",
+          "block": 5,
+          "blockHash": "0xa3f9642add5724f3728d0b5e0a0e2549d886552dd53190c85467cf9c57eb9a3a",
+          "admitted": true,
+          "status": 1,
+          "signedBytes": 14890,
+          "gasUsed": 3250330,
+          "payer": "deployer",
+          "effectiveGasPriceWei": "1554080509",
+          "feeWei": "5051274500817970",
+          "codeBytes": 14785,
+          "codeHash": "0x5d850e12e445a9f66e4183c28bf93c206fd618c4824585f65d016852238d362e"
+        },
+        {
+          "name": "AccountB",
+          "address": "0x5fc8d32690cc91d4c39d9d3abcbd16989f875707",
+          "transactionHash": "0x93c59551d84d5d868a07ce7ab5361275b63f8c6cbf6b44a82f13662c1e495727",
+          "block": 6,
+          "blockHash": "0xf09b659197cc70ebb8860d33fa72c05c661d1f4d0c58e67412f6062f68f0323f",
+          "admitted": true,
+          "status": 1,
+          "signedBytes": 3639,
+          "gasUsed": 639824,
+          "payer": "deployer",
+          "effectiveGasPriceWei": "1499755255",
+          "feeWei": "959579406275120",
+          "codeBytes": 2653,
+          "codeHash": "0x73e3418a9f5e7ab3e0f69ba2717236d6df0368c8c59854830be57c990aa48825"
+        },
+        {
+          "name": "KeyC",
+          "address": "0x0165878a594ca255338adfa4d48449f69242eb8f",
+          "transactionHash": "0xed8e93f0cc8a6d69a2ac26440c860ce262c1aa47626d4956b3b4407f82aecbc9",
+          "block": 7,
+          "blockHash": "0xee7ea58404be85487610efd6a2bce99f15c6e72c250d6eee1d43a505887c06af",
+          "admitted": true,
+          "status": 1,
+          "signedBytes": 14889,
+          "gasUsed": 3250090,
+          "payer": "deployer",
+          "effectiveGasPriceWei": "1439934918",
+          "feeWei": "4679918077642620",
+          "codeBytes": 14785,
+          "codeHash": "0x69af509a2e57916f28414cf3df6b475c51243553f02c4d8fd9284a93f41f91c4"
+        },
+        {
+          "name": "AccountC",
+          "address": "0xa513e6e4b8f2a923d98304ec87f64353c4d5c853",
+          "transactionHash": "0x3c91f38a8b828df1d8a1589a4f5faac7ef15e78650d8187baf689625bbe7df5b",
+          "block": 8,
+          "blockHash": "0x9ccbbfc5720d244131e7d7064c56b7ecf1309c2f145cce7668da32c968ded11d",
+          "admitted": true,
+          "status": 1,
+          "signedBytes": 3639,
+          "gasUsed": 639836,
+          "payer": "deployer",
+          "effectiveGasPriceWei": "1396777158",
+          "feeWei": "893708309666088",
+          "codeBytes": 2653,
+          "codeHash": "0xe9f4f86504289a9d69c4eec7f1330f90fa07f6955c99b7838eaa30885341a85c"
+        },
+        {
+          "name": "deposit-A",
+          "address": "0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9",
+          "transactionHash": "0xe54bb456979ab3664b5260aed4a8f2434f450a6c435e0589c0eaec7cd9991c30",
+          "block": 9,
+          "blockHash": "0x4b041fe4dce2cebfbdafa870fd50ed1679db6f68a311a1cc1ce38f214aa78d6e",
+          "admitted": true,
+          "status": 1,
+          "signedBytes": 119,
+          "gasUsed": 22479,
+          "payer": "A",
+          "effectiveGasPriceWei": "1349279162",
+          "feeWei": "30330446282598",
+          "heldETH": {
+            "A": 10,
+            "B": 0,
+            "C": 0
+          },
+          "withdrawnETH": {
+            "A": 0,
+            "B": 0,
+            "C": 0
+          },
+          "nonces": {
+            "A": 0,
+            "B": 0,
+            "C": 0
+          },
+          "eventMatched": true
+        },
+        {
+          "name": "A-B",
+          "address": "0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9",
+          "transactionHash": "0x27752e91e9dda915bab80731b4417275ec725b9669fc1d08a7b5b9db5b2ff7de",
+          "block": 10,
+          "blockHash": "0xe6cfde9fece20530a51a20002ae08e37b2eaa8df6489f67fe138363847e47d90",
+          "admitted": true,
+          "status": 1,
+          "signedBytes": 3447,
+          "gasUsed": 904636,
+          "payer": "relay",
+          "effectiveGasPriceWei": "1305684124",
+          "feeWei": "1181168863198864",
+          "actionBytes": 32,
+          "authorizationBytes": 3084,
+          "heldETH": {
+            "A": 7,
+            "B": 3,
+            "C": 0
+          },
+          "withdrawnETH": {
+            "A": 0,
+            "B": 0,
+            "C": 0
+          },
+          "nonces": {
+            "A": 1,
+            "B": 0,
+            "C": 0
+          },
+          "eventMatched": true
+        },
+        {
+          "name": "A-C",
+          "address": "0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9",
+          "transactionHash": "0x3c6c7da400c481364d9724d0d91ff11476ea4af4776fa3c15822ffdabe61eba0",
+          "block": 11,
+          "blockHash": "0x2181efb48855cb2b696127a3e5e1baea01300f02b46b1f15c7ceb767fe976e13",
+          "admitted": true,
+          "status": 1,
+          "signedBytes": 3447,
+          "gasUsed": 890510,
+          "payer": "relay",
+          "effectiveGasPriceWei": "1269755667",
+          "feeWei": "1130730119020170",
+          "actionBytes": 32,
+          "authorizationBytes": 3084,
+          "heldETH": {
+            "A": 4,
+            "B": 3,
+            "C": 3
+          },
+          "withdrawnETH": {
+            "A": 0,
+            "B": 0,
+            "C": 0
+          },
+          "nonces": {
+            "A": 2,
+            "B": 0,
+            "C": 0
+          },
+          "eventMatched": true
+        },
+        {
+          "name": "B-C",
+          "address": "0x5fc8d32690cc91d4c39d9d3abcbd16989f875707",
+          "transactionHash": "0x791befca37828333bb92558b2ec3cee0ee3194a9ba7f7f2f3981cd5d74731292",
+          "block": 12,
+          "blockHash": "0xcdc4f591e016e4b893e468fb44a10a6c74b062381f7a804567520e14e4dfcd0f",
+          "admitted": true,
+          "status": 1,
+          "signedBytes": 3447,
+          "gasUsed": 906734,
+          "payer": "relay",
+          "effectiveGasPriceWei": "1238016666",
+          "feeWei": "1122551803628844",
+          "actionBytes": 32,
+          "authorizationBytes": 3084,
+          "heldETH": {
+            "A": 4,
+            "B": 2,
+            "C": 4
+          },
+          "withdrawnETH": {
+            "A": 0,
+            "B": 0,
+            "C": 0
+          },
+          "nonces": {
+            "A": 2,
+            "B": 1,
+            "C": 0
+          },
+          "eventMatched": true
+        },
+        {
+          "name": "C-A",
+          "address": "0xa513e6e4b8f2a923d98304ec87f64353c4d5c853",
+          "transactionHash": "0x79a5265de7fc37d10be420e9b995b150310fcdecd6eb1b98539fc84c6d92ae34",
+          "block": 13,
+          "blockHash": "0xe39c15bbfe410468909d932677d7dc8446ff83d1d740f2c8aec1f70734569199",
+          "admitted": true,
+          "status": 1,
+          "signedBytes": 3447,
+          "gasUsed": 906771,
+          "payer": "relay",
+          "effectiveGasPriceWei": "1210042123",
+          "feeWei": "1097231105914833",
+          "actionBytes": 32,
+          "authorizationBytes": 3084,
+          "heldETH": {
+            "A": 6,
+            "B": 2,
+            "C": 2
+          },
+          "withdrawnETH": {
+            "A": 0,
+            "B": 0,
+            "C": 0
+          },
+          "nonces": {
+            "A": 2,
+            "B": 1,
+            "C": 1
+          },
+          "eventMatched": true
+        },
+        {
+          "name": "withdraw-A",
+          "address": "0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9",
+          "transactionHash": "0x53f8dfa6917461c76caca4f553805fa298d6df13e494a95f54942e31319c86c9",
+          "block": 14,
+          "blockHash": "0x4cb004b3e7359797139a6c329c41d47bceb1377fab698251dbd9a4fa37bea7ea",
+          "admitted": true,
+          "status": 1,
+          "signedBytes": 3447,
+          "gasUsed": 888189,
+          "payer": "relay",
+          "effectiveGasPriceWei": "1185354014",
+          "feeWei": "1052818396340646",
+          "actionBytes": 32,
+          "authorizationBytes": 3084,
+          "heldETH": {
+            "A": 0,
+            "B": 2,
+            "C": 2
+          },
+          "withdrawnETH": {
+            "A": 6,
+            "B": 0,
+            "C": 0
+          },
+          "nonces": {
+            "A": 3,
+            "B": 1,
+            "C": 1
+          },
+          "eventMatched": true
+        },
+        {
+          "name": "withdraw-B",
+          "address": "0x5fc8d32690cc91d4c39d9d3abcbd16989f875707",
+          "transactionHash": "0x6234792295c6f8edfb2845b6f430a7839383fcd7be7c3de1d52a394c3fdf9bf9",
+          "block": 15,
+          "blockHash": "0x3d11cbb9c02e8a01ec69419faadd1b8acce7fbfb27edf75e08f40c03890f021c",
+          "admitted": true,
+          "status": 1,
+          "signedBytes": 3447,
+          "gasUsed": 913224,
+          "payer": "relay",
+          "effectiveGasPriceWei": "1163538055",
+          "feeWei": "1062570876739320",
+          "actionBytes": 32,
+          "authorizationBytes": 3084,
+          "heldETH": {
+            "A": 0,
+            "B": 0,
+            "C": 2
+          },
+          "withdrawnETH": {
+            "A": 6,
+            "B": 2,
+            "C": 0
+          },
+          "nonces": {
+            "A": 3,
+            "B": 2,
+            "C": 1
+          },
+          "eventMatched": true
+        },
+        {
+          "name": "withdraw-C",
+          "address": "0xa513e6e4b8f2a923d98304ec87f64353c4d5c853",
+          "transactionHash": "0x2d900b841c437d39243dd4835692234fc1022f1d62f3416a45ae0aeb7753f373",
+          "block": 16,
+          "blockHash": "0x51a0e9bab7c2d6c40d32c84fb9c7593ded9839dc164f5a6a036495948a26148d",
+          "admitted": true,
+          "status": 1,
+          "signedBytes": 3447,
+          "gasUsed": 913814,
+          "payer": "relay",
+          "effectiveGasPriceWei": "1144322268",
+          "feeWei": "1045697709010152",
+          "actionBytes": 32,
+          "authorizationBytes": 3084,
+          "heldETH": {
+            "A": 0,
+            "B": 0,
+            "C": 0
+          },
+          "withdrawnETH": {
+            "A": 6,
+            "B": 2,
+            "C": 2
+          },
+          "nonces": {
+            "A": 3,
+            "B": 2,
+            "C": 2
+          },
+          "eventMatched": true
+        }
+      ]
+    },
+    {
+      "client": "Geth/v1.17.10-stable/linux-amd64/go1.25.14",
+      "fork": "Osaka",
+      "chainId": 31337,
+      "profile": "ML-DSA-44/Fireblocks/parallel/v1",
+      "wallets": {
+        "A": "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc",
+        "B": "0x8b5f6ab64354fec32026ac1068a261683c9ba782",
+        "C": "0x579db230c880068240ba5d33acb9a22c04b2b734"
+      },
+      "accounts": {
+        "A": "0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9",
+        "B": "0x5fc8d32690cc91d4c39d9d3abcbd16989f875707",
+        "C": "0xa513e6e4b8f2a923d98304ec87f64353c4d5c853"
+      },
+      "depositedETH": 10,
+      "withdrawnETH": {
+        "A": 6,
+        "B": 2,
+        "C": 2
+      },
+      "remainingETH": 0,
+      "feesWei": {
+        "deployer": "25997462299750214",
+        "A": "30330455791215",
+        "relay": "7696346992039997"
+      },
+      "totalFeeWei": "33724139747581426",
+      "gas": {
+        "sharedVerifier": 4334915,
+        "threeAccounts": 11670114,
+        "deposit": 22479,
+        "transfers": 3610587,
+        "withdrawals": 2716106,
+        "total": 22354201
+      },
+      "receipts": [
+        {
+          "name": "ParallelKernel",
+          "address": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+          "transactionHash": "0x200e6137bb38dfe412579fcf51d75996b4d2e6b7062705393acab8640e12e989",
+          "block": 1,
+          "blockHash": "0x765f2bd843ce03404c47eb353aa2228b6af4c28fb1d7c668f7e163d3fef81288",
+          "admitted": true,
+          "status": 1,
+          "signedBytes": 7002,
+          "gasUsed": 1528547,
+          "payer": "deployer",
+          "effectiveGasPriceWei": "1875000000",
+          "feeWei": "2866025625000000",
+          "codeBytes": 6897,
+          "codeHash": "0x308a85a0036db31739493d0849717dd61644b679d3ea7719f3c85657744520ff"
+        },
+        {
+          "name": "MLDSA44ParallelProfile",
+          "address": "0xe7f1725e7734ce288f8367e1bb143e90bb3f0512",
+          "transactionHash": "0x077e5f51a9daa8e1d29fc1432f4223ef5e08023a9daf0cb0eaa10314901494c9",
+          "block": 2,
+          "blockHash": "0xe260ada8f8e93e1d7c44052a04f0b1c3ca8ef9629289fd7350befb954fa43778",
+          "admitted": true,
+          "status": 1,
+          "signedBytes": 13276,
+          "gasUsed": 2806368,
+          "payer": "deployer",
+          "effectiveGasPriceWei": "1776759783",
+          "feeWei": "4986241798698144",
+          "codeBytes": 12921,
+          "codeHash": "0xc8c777d01fe8ce5de17f44d43fbdd73bbb0ffdf4add215489da29719de8f94da"
+        },
+        {
+          "name": "KeyA",
+          "address": "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0",
+          "transactionHash": "0x8b603eee0a0f525650071bccf92bdec76b50974aa6659a2f7a27f51873603550",
+          "block": 3,
+          "blockHash": "0x52d58c3da7b9db45f374721d6366a854cc58122040f59cd81ae0c0c65b61915d",
+          "admitted": true,
+          "status": 1,
+          "signedBytes": 14890,
+          "gasUsed": 3250174,
+          "payer": "deployer",
+          "effectiveGasPriceWei": "1697795000",
+          "feeWei": "5518129166330000",
+          "codeBytes": 14785,
+          "codeHash": "0x4fb23a2c2aa3be6ffa241253dc6ca93d57e1b6e7d73e4e45bb73c2c45c01f62b"
+        },
+        {
+          "name": "AccountA",
+          "address": "0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9",
+          "transactionHash": "0x9fbd6af704c2d740c0a77c5d84e879b9d0929f72e7434dbc9c2c00308eb654bb",
+          "block": 4,
+          "blockHash": "0x9b96f497680aa11669ccddfd7b6289123b90569aef020aa7d3b231be0787acb9",
+          "admitted": true,
+          "status": 1,
+          "signedBytes": 3639,
+          "gasUsed": 639824,
+          "payer": "deployer",
+          "effectiveGasPriceWei": "1629414993",
+          "feeWei": "1042538818481232",
+          "codeBytes": 2653,
+          "codeHash": "0xd3b6f9ffe3ced164554d7a8510292c281b5c82b7c73f16b96a3429bafbbbc662"
+        },
+        {
+          "name": "KeyB",
+          "address": "0xdc64a140aa3e981100a9beca4e685f962f0cf6c9",
+          "transactionHash": "0xda75c8ba1cd7effb342c327dd07a0b974a24245b809981c50f0b793fd3e48a8b",
+          "block": 5,
+          "blockHash": "0x96ea53232c9260ee85a92d25752d3c2d7d7c5cd3cffcdd4ec519193c283bb849",
+          "admitted": true,
+          "status": 1,
+          "signedBytes": 14890,
+          "gasUsed": 3250270,
+          "payer": "deployer",
+          "effectiveGasPriceWei": "1554081000",
+          "feeWei": "5051182851870000",
+          "codeBytes": 14785,
+          "codeHash": "0x9e903ba631af08d3e3dc5928005e048c7f383515ed3c3d4aa08d9593b7db49c9"
+        },
+        {
+          "name": "AccountB",
+          "address": "0x5fc8d32690cc91d4c39d9d3abcbd16989f875707",
+          "transactionHash": "0x048d31449fd572ee6b8dd05eaf926447e85306d5f64dfe77af8b725c88eca260",
+          "block": 6,
+          "blockHash": "0xdd28699cbbc181366e9cbf78a7dab4f641b5bb3acf957770912cb266999981e8",
+          "admitted": true,
+          "status": 1,
+          "signedBytes": 3639,
+          "gasUsed": 639812,
+          "payer": "deployer",
+          "effectiveGasPriceWei": "1499755422",
+          "feeWei": "959561516060664",
+          "codeBytes": 2653,
+          "codeHash": "0x1b9167fa0cd12d027439e6aa213864c1c3117aa076fd090adf4bf53cc6536411"
+        },
+        {
+          "name": "KeyC",
+          "address": "0x0165878a594ca255338adfa4d48449f69242eb8f",
+          "transactionHash": "0x73344346e1b8997454248f5eccc7efd00c47489bc528dfc07b8c488a821e30d6",
+          "block": 7,
+          "blockHash": "0x5e4e271b3d888783c60445fe14079b90d654f4a6b89b66a11f41d9d1e60b3f06",
+          "admitted": true,
+          "status": 1,
+          "signedBytes": 14890,
+          "gasUsed": 3250198,
+          "payer": "deployer",
+          "effectiveGasPriceWei": "1439935015",
+          "feeWei": "4680073905882970",
+          "codeBytes": 14785,
+          "codeHash": "0x208667c32267696a2cdb29b2d0f401fee36fb0d4fda8492763b5323713381da8"
+        },
+        {
+          "name": "AccountC",
+          "address": "0xa513e6e4b8f2a923d98304ec87f64353c4d5c853",
+          "transactionHash": "0xb260aa1e815c1a9aaf53a94c56764786ca227aa55b88bb4c4030167cb1dfb29d",
+          "block": 8,
+          "blockHash": "0xc762736a823c1cebd4d990f7b008f2e3ba17283ac446a6c79f0c2eae2dce09ef",
+          "admitted": true,
+          "status": 1,
+          "signedBytes": 3639,
+          "gasUsed": 639836,
+          "payer": "deployer",
+          "effectiveGasPriceWei": "1396777639",
+          "feeWei": "893708617427204",
+          "codeBytes": 2653,
+          "codeHash": "0x4a891b58b7e17a3d4bcd3b2ae9f095e4e7427d9a86b68d7143b8ce2303d214f7"
+        },
+        {
+          "name": "deposit-A",
+          "address": "0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9",
+          "transactionHash": "0x5f52a188e2c47856fed9a4881381b936b65fed45beead3e8b489866ec9ade516",
+          "block": 9,
+          "blockHash": "0x3ef071dc9f5c4951a3e31bf8a9cf82b2b70fb8f832e8e53963bab7ebd737beb5",
+          "admitted": true,
+          "status": 1,
+          "signedBytes": 119,
+          "gasUsed": 22479,
+          "payer": "A",
+          "effectiveGasPriceWei": "1349279585",
+          "feeWei": "30330455791215",
+          "heldETH": {
+            "A": 10,
+            "B": 0,
+            "C": 0
+          },
+          "withdrawnETH": {
+            "A": 0,
+            "B": 0,
+            "C": 0
+          },
+          "nonces": {
+            "A": 0,
+            "B": 0,
+            "C": 0
+          },
+          "eventMatched": true
+        },
+        {
+          "name": "A-B",
+          "address": "0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9",
+          "transactionHash": "0x393937f7e0cd00a7a98417d00b67e7f236a61797d1b24390ff4b9c81b355c431",
+          "block": 10,
+          "blockHash": "0x94409df8698af23ac6611bac0d6f85e2cdad2834498c89b40ea187922f5db0b3",
+          "admitted": true,
+          "status": 1,
+          "signedBytes": 3447,
+          "gasUsed": 906324,
+          "payer": "relay",
+          "effectiveGasPriceWei": "1305684494",
+          "feeWei": "1183373193340056",
+          "actionBytes": 32,
+          "authorizationBytes": 3084,
+          "heldETH": {
+            "A": 7,
+            "B": 3,
+            "C": 0
+          },
+          "withdrawnETH": {
+            "A": 0,
+            "B": 0,
+            "C": 0
+          },
+          "nonces": {
+            "A": 1,
+            "B": 0,
+            "C": 0
+          },
+          "eventMatched": true
+        },
+        {
+          "name": "A-C",
+          "address": "0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9",
+          "transactionHash": "0x2698903fe87f0aaa31686fa959a070e5f4fb9ed833dac9f4d965e01218a86a31",
+          "block": 11,
+          "blockHash": "0x336da0a532baf7cd4456795e6560271df6400db72a7b1d56ad892b7e55840f2e",
+          "admitted": true,
+          "status": 1,
+          "signedBytes": 3447,
+          "gasUsed": 890212,
+          "payer": "relay",
+          "effectiveGasPriceWei": "1269760252",
+          "feeWei": "1130355813453424",
+          "actionBytes": 32,
+          "authorizationBytes": 3084,
+          "heldETH": {
+            "A": 4,
+            "B": 3,
+            "C": 3
+          },
+          "withdrawnETH": {
+            "A": 0,
+            "B": 0,
+            "C": 0
+          },
+          "nonces": {
+            "A": 2,
+            "B": 0,
+            "C": 0
+          },
+          "eventMatched": true
+        },
+        {
+          "name": "B-C",
+          "address": "0x5fc8d32690cc91d4c39d9d3abcbd16989f875707",
+          "transactionHash": "0x2d9b9d284d889ed81143067140e7ff416815898ecf53f0cfc461007983e2ab2e",
+          "block": 12,
+          "blockHash": "0x3c87f018714cf4b53452d44d16ff49dc62b28c652c13e861882a3ab670e55cac",
+          "admitted": true,
+          "status": 1,
+          "signedBytes": 3447,
+          "gasUsed": 907787,
+          "payer": "relay",
+          "effectiveGasPriceWei": "1238020049",
+          "feeWei": "1123858506221563",
+          "actionBytes": 32,
+          "authorizationBytes": 3084,
+          "heldETH": {
+            "A": 4,
+            "B": 2,
+            "C": 4
+          },
+          "withdrawnETH": {
+            "A": 0,
+            "B": 0,
+            "C": 0
+          },
+          "nonces": {
+            "A": 2,
+            "B": 1,
+            "C": 0
+          },
+          "eventMatched": true
+        },
+        {
+          "name": "C-A",
+          "address": "0xa513e6e4b8f2a923d98304ec87f64353c4d5c853",
+          "transactionHash": "0x08fe8621892bdf3dfc63bcbc43e7bffcc4119234125a397e1a1b321d1b1309ae",
+          "block": 13,
+          "blockHash": "0xb0cd160364ad0c14cb122cf08b532f4badaefac366ce5fda0013c6c1e940d245",
+          "admitted": true,
+          "status": 1,
+          "signedBytes": 3447,
+          "gasUsed": 906264,
+          "payer": "relay",
+          "effectiveGasPriceWei": "1210047173",
+          "feeWei": "1096622191191672",
+          "actionBytes": 32,
+          "authorizationBytes": 3084,
+          "heldETH": {
+            "A": 6,
+            "B": 2,
+            "C": 2
+          },
+          "withdrawnETH": {
+            "A": 0,
+            "B": 0,
+            "C": 0
+          },
+          "nonces": {
+            "A": 2,
+            "B": 1,
+            "C": 1
+          },
+          "eventMatched": true
+        },
+        {
+          "name": "withdraw-A",
+          "address": "0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9",
+          "transactionHash": "0x8f6a90ea78cd432885af991d5c4f212f6aa09c108c9199e7d8d0f5783a0335a4",
+          "block": 14,
+          "blockHash": "0xc2edbe04eee6fa4d0fb0472ce1d01195c79fe2bd0daa7dde19b59375b021ea98",
+          "admitted": true,
+          "status": 1,
+          "signedBytes": 3447,
+          "gasUsed": 889511,
+          "payer": "relay",
+          "effectiveGasPriceWei": "1185357594",
+          "feeWei": "1054388618796534",
+          "actionBytes": 32,
+          "authorizationBytes": 3084,
+          "heldETH": {
+            "A": 0,
+            "B": 2,
+            "C": 2
+          },
+          "withdrawnETH": {
+            "A": 6,
+            "B": 0,
+            "C": 0
+          },
+          "nonces": {
+            "A": 3,
+            "B": 1,
+            "C": 1
+          },
+          "eventMatched": true
+        },
+        {
+          "name": "withdraw-B",
+          "address": "0x5fc8d32690cc91d4c39d9d3abcbd16989f875707",
+          "transactionHash": "0xe1c8272c1b2e4a3b239816afbf093d9ad6b7a93f3f592216f21b3f5f46d29d77",
+          "block": 15,
+          "blockHash": "0x07a26c0d43564cefea8d14833d023a463d42bbab78648c584eb7f7b143bcb88a",
+          "admitted": true,
+          "status": 1,
+          "signedBytes": 3447,
+          "gasUsed": 912154,
+          "payer": "relay",
+          "effectiveGasPriceWei": "1163543228",
+          "feeWei": "1061330609593112",
+          "actionBytes": 32,
+          "authorizationBytes": 3084,
+          "heldETH": {
+            "A": 0,
+            "B": 0,
+            "C": 2
+          },
+          "withdrawnETH": {
+            "A": 6,
+            "B": 2,
+            "C": 0
+          },
+          "nonces": {
+            "A": 3,
+            "B": 2,
+            "C": 1
+          },
+          "eventMatched": true
+        },
+        {
+          "name": "withdraw-C",
+          "address": "0xa513e6e4b8f2a923d98304ec87f64353c4d5c853",
+          "transactionHash": "0x53bfb165ad6d11e33d9f6ebb117e90ef25b71abc0effa7c32b3ae4f440359e61",
+          "block": 16,
+          "blockHash": "0x3cdcfdbfb58e8c4b8636aace7b2026f802c63255b39fbf24dfefcbb782a04d1c",
+          "admitted": true,
+          "status": 1,
+          "signedBytes": 3447,
+          "gasUsed": 914441,
+          "payer": "relay",
+          "effectiveGasPriceWei": "1144325396",
+          "feeWei": "1046418059443636",
+          "actionBytes": 32,
+          "authorizationBytes": 3084,
+          "heldETH": {
+            "A": 0,
+            "B": 0,
+            "C": 0
+          },
+          "withdrawnETH": {
+            "A": 6,
+            "B": 2,
+            "C": 2
+          },
+          "nonces": {
+            "A": 3,
+            "B": 2,
+            "C": 2
+          },
+          "eventMatched": true
+        }
+      ]
+    },
+    {
+      "client": "Geth/v1.17.10-stable/linux-amd64/go1.25.14",
+      "fork": "Osaka",
+      "chainId": 31337,
+      "profile": "ML-DSA-44/Fireblocks/parallel/v1",
+      "wallets": {
+        "A": "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc",
+        "B": "0x0062e75e7383ed6cd8840f113232bc6245f07816",
+        "C": "0x9d036d0780cef726ab7c3929b0ff15b0f3ceac80"
+      },
+      "accounts": {
+        "A": "0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9",
+        "B": "0x5fc8d32690cc91d4c39d9d3abcbd16989f875707",
+        "C": "0xa513e6e4b8f2a923d98304ec87f64353c4d5c853"
+      },
+      "depositedETH": 10,
+      "withdrawnETH": {
+        "A": 6,
+        "B": 2,
+        "C": 2
+      },
+      "remainingETH": 0,
+      "feesWei": {
+        "deployer": "25997099845293894",
+        "A": "30330438504864",
+        "relay": "7690124290343504"
+      },
+      "totalFeeWei": "33717554574142262",
+      "gas": {
+        "sharedVerifier": 4334915,
+        "threeAccounts": 11669874,
+        "deposit": 22479,
+        "transfers": 3606071,
+        "withdrawals": 2715607,
+        "total": 22348946
+      },
+      "receipts": [
+        {
+          "name": "ParallelKernel",
+          "address": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+          "transactionHash": "0x200e6137bb38dfe412579fcf51d75996b4d2e6b7062705393acab8640e12e989",
+          "block": 1,
+          "blockHash": "0x92d02684735677c853f6294ad63dd0f39a9b4c2111380adbcbab38fe97d17544",
+          "admitted": true,
+          "status": 1,
+          "signedBytes": 7002,
+          "gasUsed": 1528547,
+          "payer": "deployer",
+          "effectiveGasPriceWei": "1875000000",
+          "feeWei": "2866025625000000",
+          "codeBytes": 6897,
+          "codeHash": "0x308a85a0036db31739493d0849717dd61644b679d3ea7719f3c85657744520ff"
+        },
+        {
+          "name": "MLDSA44ParallelProfile",
+          "address": "0xe7f1725e7734ce288f8367e1bb143e90bb3f0512",
+          "transactionHash": "0x077e5f51a9daa8e1d29fc1432f4223ef5e08023a9daf0cb0eaa10314901494c9",
+          "block": 2,
+          "blockHash": "0xeef7814047a71c854b9691ed183c8799226bbd853f6661886e2b201db4ec4fef",
+          "admitted": true,
+          "status": 1,
+          "signedBytes": 13276,
+          "gasUsed": 2806368,
+          "payer": "deployer",
+          "effectiveGasPriceWei": "1776759783",
+          "feeWei": "4986241798698144",
+          "codeBytes": 12921,
+          "codeHash": "0xc8c777d01fe8ce5de17f44d43fbdd73bbb0ffdf4add215489da29719de8f94da"
+        },
+        {
+          "name": "KeyA",
+          "address": "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0",
+          "transactionHash": "0x369facf18e70ccc5049fd588fab69293c41fbe9c80707e4c19aa1a2ac5e3dada",
+          "block": 3,
+          "blockHash": "0x585535beb4c7e92bb2c3ed4d022de54ce1f427e8ce63f93534372fcce21bd623",
+          "admitted": true,
+          "status": 1,
+          "signedBytes": 14890,
+          "gasUsed": 3250174,
+          "payer": "deployer",
+          "effectiveGasPriceWei": "1697795000",
+          "feeWei": "5518129166330000",
+          "codeBytes": 14785,
+          "codeHash": "0x63e6f87987a90f1c6c0a88322a63692a532688a89aae84cf047c9b13a31f5642"
+        },
+        {
+          "name": "AccountA",
+          "address": "0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9",
+          "transactionHash": "0x8260d705f1e8bab05e65be102b3733aeb9aff18fd4739ceba059ac6389a81a19",
+          "block": 4,
+          "blockHash": "0x40d3c110d30fe393d557100d6938e2e521c918a5f9eccfc9f810ff59ec8db892",
+          "admitted": true,
+          "status": 1,
+          "signedBytes": 3639,
+          "gasUsed": 639824,
+          "payer": "deployer",
+          "effectiveGasPriceWei": "1629414993",
+          "feeWei": "1042538818481232",
+          "codeBytes": 2653,
+          "codeHash": "0xff9a97cd8993dedc9bcd4ad6a89115f082d27a75a457288cd35a4d5b92604b5a"
+        },
+        {
+          "name": "KeyB",
+          "address": "0xdc64a140aa3e981100a9beca4e685f962f0cf6c9",
+          "transactionHash": "0x1fa711b147e3435e1073711d0c6fd5b411692f870b6ff1f1af962c63568a3f19",
+          "block": 5,
+          "blockHash": "0x6b762b19dcd4362d0a6a6a20fcc35dd2bf5bb5f64b6c664406803a67b087add2",
+          "admitted": true,
+          "status": 1,
+          "signedBytes": 14890,
+          "gasUsed": 3250138,
+          "payer": "deployer",
+          "effectiveGasPriceWei": "1554081000",
+          "feeWei": "5050977713178000",
+          "codeBytes": 14785,
+          "codeHash": "0xc0f8437baa4155980a577096f5b918b9fe777002c123a0758634a0811589ca3d"
+        },
+        {
+          "name": "AccountB",
+          "address": "0x5fc8d32690cc91d4c39d9d3abcbd16989f875707",
+          "transactionHash": "0xe46e5b169d7c76880ff8bb4c562ec02ab7d731a1cb39041e73e61f42dfb40989",
+          "block": 6,
+          "blockHash": "0x6bc560d348678d71ecc873a99968884375649a1f32182467813dae5a01b020e1",
+          "admitted": true,
+          "status": 1,
+          "signedBytes": 3639,
+          "gasUsed": 639824,
+          "payer": "deployer",
+          "effectiveGasPriceWei": "1499754815",
+          "feeWei": "959579124752560",
+          "codeBytes": 2653,
+          "codeHash": "0x0e74a5ba11c8c3b055b6a5fe1323ec474fe6679ac884642cf068f3c2dd4740f9"
+        },
+        {
+          "name": "KeyC",
+          "address": "0x0165878a594ca255338adfa4d48449f69242eb8f",
+          "transactionHash": "0x304803d74efb325e9c356394e0b60b808ac8ba25a90ad6d72d66e25de7f47837",
+          "block": 7,
+          "blockHash": "0x4e17baec108a9022336248f82eae08c619d37a1a46aa1d792a38a8a5708e125e",
+          "admitted": true,
+          "status": 1,
+          "signedBytes": 14890,
+          "gasUsed": 3250078,
+          "payer": "deployer",
+          "effectiveGasPriceWei": "1439934531",
+          "feeWei": "4679899540643418",
+          "codeBytes": 14785,
+          "codeHash": "0x2d3b67beae3415b4062c08d233b130b931f990ca9d41e94083456ccfc8ecd7d1"
+        },
+        {
+          "name": "AccountC",
+          "address": "0xa513e6e4b8f2a923d98304ec87f64353c4d5c853",
+          "transactionHash": "0x23703b57523a578e6ecff6da9949e21f721874d34fd8fa23c7e3df32d06ea0e7",
+          "block": 8,
+          "blockHash": "0xda1d65fae825b478f34d42ce18b6537e167bd39d9fe8d9792405b27869666294",
+          "admitted": true,
+          "status": 1,
+          "signedBytes": 3639,
+          "gasUsed": 639836,
+          "payer": "deployer",
+          "effectiveGasPriceWei": "1396776765",
+          "feeWei": "893708058210540",
+          "codeBytes": 2653,
+          "codeHash": "0xb90d804ec9231a0b93e623a60d07a9d9ee943392cd1b9b997fd9de7cd6037a80"
+        },
+        {
+          "name": "deposit-A",
+          "address": "0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9",
+          "transactionHash": "0xcd670c340e851705c582e78157b86943bcace3f7dab8c3de1345474894c126c2",
+          "block": 9,
+          "blockHash": "0x53046f2c597827a5eae168f96894119a2fdb454f70b8f95dab2662a1bf61d3f5",
+          "admitted": true,
+          "status": 1,
+          "signedBytes": 119,
+          "gasUsed": 22479,
+          "payer": "A",
+          "effectiveGasPriceWei": "1349278816",
+          "feeWei": "30330438504864",
+          "heldETH": {
+            "A": 10,
+            "B": 0,
+            "C": 0
+          },
+          "withdrawnETH": {
+            "A": 0,
+            "B": 0,
+            "C": 0
+          },
+          "nonces": {
+            "A": 0,
+            "B": 0,
+            "C": 0
+          },
+          "eventMatched": true
+        },
+        {
+          "name": "A-B",
+          "address": "0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9",
+          "transactionHash": "0xb6632c7639c27265ac61389bef8c6ea9fd258fc409e4f453545408e38e7f5494",
+          "block": 10,
+          "blockHash": "0x41ee01756ff5458a9c5975da19c2419a829bcdf4b7b8220d426349157259543e",
+          "admitted": true,
+          "status": 1,
+          "signedBytes": 3447,
+          "gasUsed": 905728,
+          "payer": "relay",
+          "effectiveGasPriceWei": "1305683821",
+          "feeWei": "1182594395826688",
+          "actionBytes": 32,
+          "authorizationBytes": 3084,
+          "heldETH": {
+            "A": 7,
+            "B": 3,
+            "C": 0
+          },
+          "withdrawnETH": {
+            "A": 0,
+            "B": 0,
+            "C": 0
+          },
+          "nonces": {
+            "A": 1,
+            "B": 0,
+            "C": 0
+          },
+          "eventMatched": true
+        },
+        {
+          "name": "A-C",
+          "address": "0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9",
+          "transactionHash": "0x011191d3ee18e06307cbad3f37e920bb589eabc39278f31809a19f7ba153fca5",
+          "block": 11,
+          "blockHash": "0xa7fdab81a0f4b305cb516d5112c1fe97f6f38869c5b61201477dacf7c46cf128",
+          "admitted": true,
+          "status": 1,
+          "signedBytes": 3447,
+          "gasUsed": 888465,
+          "payer": "relay",
+          "effectiveGasPriceWei": "1269758154",
+          "feeWei": "1128135678293610",
+          "actionBytes": 32,
+          "authorizationBytes": 3084,
+          "heldETH": {
+            "A": 4,
+            "B": 3,
+            "C": 3
+          },
+          "withdrawnETH": {
+            "A": 0,
+            "B": 0,
+            "C": 0
+          },
+          "nonces": {
+            "A": 2,
+            "B": 0,
+            "C": 0
+          },
+          "eventMatched": true
+        },
+        {
+          "name": "B-C",
+          "address": "0x5fc8d32690cc91d4c39d9d3abcbd16989f875707",
+          "transactionHash": "0xa3569dcc867a98021970995b073b87c0a200431a0f02fa0a2aae08e08c4155ad",
+          "block": 12,
+          "blockHash": "0x4bc6842cf24cbc7bd4757b04cec8b69396a833b4fdf51b1985df7d77a8143aaf",
+          "admitted": true,
+          "status": 1,
+          "signedBytes": 3447,
+          "gasUsed": 907293,
+          "payer": "relay",
+          "effectiveGasPriceWei": "1238014312",
+          "feeWei": "1123241719177416",
+          "actionBytes": 32,
+          "authorizationBytes": 3084,
+          "heldETH": {
+            "A": 4,
+            "B": 2,
+            "C": 4
+          },
+          "withdrawnETH": {
+            "A": 0,
+            "B": 0,
+            "C": 0
+          },
+          "nonces": {
+            "A": 2,
+            "B": 1,
+            "C": 0
+          },
+          "eventMatched": true
+        },
+        {
+          "name": "C-A",
+          "address": "0xa513e6e4b8f2a923d98304ec87f64353c4d5c853",
+          "transactionHash": "0x2c8a33cf6af1ab80aca6f61b42aca1a1a1d9bcf961b1a398ca15c81ef8104a70",
+          "block": 13,
+          "blockHash": "0x2f744a230c3c4ad13328955a445637a30a6245975b42d316952a9b56238120d3",
+          "admitted": true,
+          "status": 1,
+          "signedBytes": 3447,
+          "gasUsed": 904585,
+          "payer": "relay",
+          "effectiveGasPriceWei": "1210041142",
+          "feeWei": "1094585066436070",
+          "actionBytes": 32,
+          "authorizationBytes": 3084,
+          "heldETH": {
+            "A": 6,
+            "B": 2,
+            "C": 2
+          },
+          "withdrawnETH": {
+            "A": 0,
+            "B": 0,
+            "C": 0
+          },
+          "nonces": {
+            "A": 2,
+            "B": 1,
+            "C": 1
+          },
+          "eventMatched": true
+        },
+        {
+          "name": "withdraw-A",
+          "address": "0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9",
+          "transactionHash": "0x8f1b3f335b687ea3be523bb862d489ecce9ce039b9fb0c14781b7aa039cf7901",
+          "block": 14,
+          "blockHash": "0x4ec1e0add46205fbc0b1d9fb6b7277efa2442768f44491b7937c67e543c037ca",
+          "admitted": true,
+          "status": 1,
+          "signedBytes": 3447,
+          "gasUsed": 889605,
+          "payer": "relay",
+          "effectiveGasPriceWei": "1185349370",
+          "feeWei": "1054492726298850",
+          "actionBytes": 32,
+          "authorizationBytes": 3084,
+          "heldETH": {
+            "A": 0,
+            "B": 2,
+            "C": 2
+          },
+          "withdrawnETH": {
+            "A": 6,
+            "B": 0,
+            "C": 0
+          },
+          "nonces": {
+            "A": 3,
+            "B": 1,
+            "C": 1
+          },
+          "eventMatched": true
+        },
+        {
+          "name": "withdraw-B",
+          "address": "0x5fc8d32690cc91d4c39d9d3abcbd16989f875707",
+          "transactionHash": "0x4f6f3c2572d756a2a3a519b6350d06af22c8afd41b014c099bc0218f272126ab",
+          "block": 15,
+          "blockHash": "0xa527f558e6e238dc27778e6038a88fc91371c13fb78ee2b1d33989699a5dd818",
+          "admitted": true,
+          "status": 1,
+          "signedBytes": 3447,
+          "gasUsed": 912978,
+          "payer": "relay",
+          "effectiveGasPriceWei": "1163536115",
+          "feeWei": "1062282875200470",
+          "actionBytes": 32,
+          "authorizationBytes": 3084,
+          "heldETH": {
+            "A": 0,
+            "B": 0,
+            "C": 2
+          },
+          "withdrawnETH": {
+            "A": 6,
+            "B": 2,
+            "C": 0
+          },
+          "nonces": {
+            "A": 3,
+            "B": 2,
+            "C": 1
+          },
+          "eventMatched": true
+        },
+        {
+          "name": "withdraw-C",
+          "address": "0xa513e6e4b8f2a923d98304ec87f64353c4d5c853",
+          "transactionHash": "0x5c881d7140d850a3d5a7838867b62f1e30d656301bd9c480a77bf2528e9298f1",
+          "block": 16,
+          "blockHash": "0xa8a850bce911609e3630c400c313a44fa6d2bdab44e711c1811ece7cf6f2ec6e",
+          "admitted": true,
+          "status": 1,
+          "signedBytes": 3447,
+          "gasUsed": 913024,
+          "payer": "relay",
+          "effectiveGasPriceWei": "1144320225",
+          "feeWei": "1044791829110400",
+          "actionBytes": 32,
+          "authorizationBytes": 3084,
+          "heldETH": {
+            "A": 0,
+            "B": 0,
+            "C": 0
+          },
+          "withdrawnETH": {
+            "A": 6,
+            "B": 2,
+            "C": 2
+          },
+          "nonces": {
+            "A": 3,
+            "B": 2,
+            "C": 2
+          },
+          "eventMatched": true
+        }
+      ]
+    }
+  ]
+}

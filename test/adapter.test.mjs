@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { createHash, createPublicKey, decapsulate, encapsulate, generateKeyPairSync, randomBytes, sign, verify } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:net';
-import { fileURLToPath } from 'node:url';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
@@ -11,6 +10,11 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { AbiCoder, Contract, ContractFactory, Interface, JsonRpcProvider, getBytes, hexlify, keccak256, recoverAddress, Wallet } from 'ethers';
 import solc from 'solc';
 import { anvilBin } from '../scripts/anvil-bin.mjs';
+import { expandedKey44, packed44File } from '../scripts/mldsa44.mjs';
+import { exercisePacked44, mlKey } from './packed44.mjs';
+import { accountFile, demoAccounts } from '../demo/accounts.mjs';
+import { checkAccount44 } from './accounts44.mjs';
+import { fast44File, fast44Id, kernel44, prepareParallel44 } from '../scripts/parallel44.mjs';
 import { packedInverseMode, specializeMLDSA, stages } from '../research/mldsa-hotspots.mjs';
 
 const root = new URL('../', import.meta.url);
@@ -36,7 +40,7 @@ const localChain = 31337;
 let compiled;
 function compile(variant, target) {
   if (!variant && compiled) return compiled;
-  const entries = ['contracts/PQAdapter.sol', 'contracts/PQAdapter87.sol',
+  const entries = ['contracts/PQAdapter.sol', 'contracts/PQAdapter87.sol', packed44File, fast44File, accountFile,
     'contracts/framework/PackedCounterService.sol', 'contracts/framework/PQFramework.sol', 'contracts/framework/KEMKeyDirectory.sol', 'contracts/framework/ProofCounterService.sol', 'contracts/framework/MLDSAProfiles.sol',
     'contracts/framework/MLDSA87WitnessCounter.sol',
     'contracts/framework/SLHDSASHA2_128sProfile.sol', 'vendor/glaux/src/GlauxSlhVerifier.sol', 'contracts/framework/MLDSA87RegisteredProfile.sol', 'vendor/skale/src/MLDSAKeyFactory.sol',
@@ -66,11 +70,20 @@ function compile(variant, target) {
       {input:inputJson, encoding:'utf8', windowsHide:true, maxBuffer:32*1024*1024});
     assert.equal(child.status, 0, child.stderr || child.error?.message || child.signal || 'native solc failed');
     output = child.stdout;
-  } else if (process.env.PQ_SWAR_HINT === '1') {
-    // Isolate solc-js invocations on Windows. Long in-process sweeps can fault in WASM.
-    const child = spawnSync(process.execPath, ['--liftoff-only', '-e',
+  } else if (process.platform === 'win32' || process.env.PQ_SWAR_HINT === '1') {
+    // Isolate solc-js on Windows. A failed WASM invocation otherwise leaves
+    // the in-process compiler stack active for every remaining test.
+    const isolated = flags => spawnSync(process.execPath, ['--liftoff-only', ...flags, '-e',
       "const fs=require('node:fs'); const solc=require('solc'); process.stdout.write(solc.compile(fs.readFileSync(0,'utf8')));"],
       {input:inputJson, encoding:'utf8', windowsHide:true, maxBuffer:32*1024*1024});
+    let child = isolated(process.platform === 'win32' ? ['--no-wasm-lazy-compilation'] : []);
+    if (process.platform === 'win32' && child.status === 1 &&
+        child.stderr.includes('TypeError: getWasmTableEntry(...) is not a function')) {
+      // Retry only this Node 26 WASM error once. Solidity diagnostics and test
+      // failures are never retried. The compiler input and settings stay identical.
+      console.warn(child.stderr, 'Retrying solc-js once with JS optimization disabled.');
+      child = isolated(['--no-wasm-lazy-compilation', '--no-opt', '--no-maglev']);
+    }
     assert.equal(child.status, 0, child.stderr || child.error?.message || child.signal || 'isolated solc failed');
     output = child.stdout;
   } else {
@@ -83,17 +96,7 @@ function compile(variant, target) {
 }
 
 function keyBlobFor(publicKey) {
-  const raw = publicKey.export({ format: 'raw-public' });
-  assert.equal(raw.length, 1312);
-  const tool = new URL('vendor/fireblocks/prepare/prepare.py', root);
-  const python = process.env.PYTHON_BIN || (process.platform === 'win32' ? 'python' : 'python3');
-  const result = spawnSync(python, [fileURLToPath(tool)], {
-    encoding: 'utf8', input: raw.toString('hex') + '\n', windowsHide: true
-  });
-  assert.equal(result.status, 0, result.stderr || result.error?.message);
-  const blob = '0x' + result.stdout.trim().replace(/^0x/i, '');
-  assert.equal(getBytes(blob).length, 20545);
-  return blob;
+  return hexlify(expandedKey44(publicKey));
 }
 
 async function deployRuntime(signer, runtime) {
@@ -229,6 +232,34 @@ async function opcodeCensus(t, provider, receipt, profile) {
   }));
 }
 
+test('Account44 payment authorization, encoding and failed-payment rollback', { timeout: 180000 }, async t => {
+  const contracts = compile();
+  await checkAccount44(t, await localEvm(t), contracts, deployRuntime);
+});
+
+test('Account44 reconciles the A/B/C transfers and full withdrawals on Osaka', { timeout: 180000 }, async t => {
+  const contracts = compile();
+  const provider = await localEvm(t);
+  const {balances, gas} = await demoAccounts({
+    provider, contracts, owner: await provider.getSigner(0), relayer: await provider.getSigner(1),
+    createKeys: () => mlKey('ml-dsa-44')
+  });
+  assert.deepEqual(balances.at(-1).paidOutETH, ['6.0', '2.0', '2.0']);
+  assert.equal(Object.keys(gas).length, 16);
+  assert.ok(gas.ParallelKernel + gas.MLDSA44ParallelProfile < 4_400_000);
+  assert.ok(Object.values(gas).reduce((a, b) => a + b, 0) < 22_500_000);
+});
+
+test('parallel ML-DSA-44 single actions below 1M and atomic batches on Osaka', { timeout: 180000 }, async t => {
+  const contracts = compile();
+  await exercisePacked44(t, await localEvm(t), contracts, {parallel:true});
+});
+
+test('packed ML-DSA-44 deployment, signed actions and atomic batches on Osaka', { timeout: 180000 }, async t => {
+  const contracts = compile();
+  await exercisePacked44(t, await localEvm(t), contracts);
+});
+
 test('ML-DSA-44 verifier and signed guest instructions run directly in the EVM', { timeout: 120000 }, async (t) => {
   const contracts = compile();
   const provider = await localEvm(t);
@@ -359,15 +390,15 @@ test('one EVM service runs unchanged with all three pinned ML-DSA parameter sets
   };
   const profileFile = 'contracts/framework/MLDSAProfiles.sol';
   const frameworkFile = 'contracts/framework/PQFramework.sol';
-  const helper = await deployRuntime(owner, read('vendor/fireblocks/helpers/f1600_170.hex'));
-  const underlying44 = await deploy(artifactPath + 'MLDSA44Verifier.sol', 'MLDSA44Verifier', helper);
-  const v44 = await deploy(profileFile, 'MLDSA44ExpandedProfile', underlying44.target);
+  const helper = await deployRuntime(owner, hexlify(kernel44()));
+  const v44 = await deploy(fast44File, 'MLDSA44ParallelProfile', helper);
   const v65 = await deploy(profileFile, 'MLDSA65RawProfile');
   const v87 = await deploy(profileFile, 'MLDSA87RawProfile');
   const key44 = generateKeyPairSync('ml-dsa-44');
   const key65 = generateKeyPairSync('ml-dsa-65');
   const key87 = generateKeyPairSync('ml-dsa-87');
-  const data44 = keyBlobFor(key44.publicKey);
+  const prepared44 = prepareParallel44(key44.publicKey);
+  const data44 = hexlify(prepared44.key);
   const raw65 = key65.publicKey.export({format:'raw-public'});
   assert.equal(raw65.length, 1952);
   const data65 = '0x00' + raw65.toString('hex');
@@ -376,6 +407,7 @@ test('one EVM service runs unchanged with all three pinned ML-DSA parameter sets
   const blob65 = await deployRuntime(owner, data65);
   const blob87 = await deployRuntime(owner, data87);
   const id44 = await v44.profileId();
+  assert.equal(id44, fast44Id);
   const id65 = await v65.profileId();
   const id87 = await v87.profileId();
   assert.equal(new Set([id44, id65, id87]).size, 3);
@@ -401,8 +433,11 @@ test('one EVM service runs unchanged with all three pinned ML-DSA parameter sets
   const sub = AbiCoder.defaultAbiCoder().encode(['uint8','uint256'], [2,3]);
   assert.notEqual(await service44.signingMessage(0, deadline, add), await service87.signingMessage(0, deadline, add));
   const gas = {gasLimit: 16_777_216n}; // Local chain limit, not a framework policy.
-  const signed = async (service, pair, nonce, action, expiry=deadline) =>
-    hexlify(sign(null, getBytes(await service.signingMessage(nonce, expiry, action)), pair.privateKey));
+  const signed = async (service, pair, nonce, action, expiry=deadline) => {
+    const message = getBytes(await service.signingMessage(nonce, expiry, action));
+    const raw = sign(null, message, pair.privateKey);
+    return hexlify(service === service44 ? prepared44.envelope(message, raw) : raw);
+  };
   const wrongProfile = await signed(service87, key44, 0, add);
   await assert.rejects(service87.execute.staticCall(0, deadline, add, wrongProfile, gas),
     e => e.revert?.name === 'InvalidSignature');
@@ -640,7 +675,8 @@ test('hash-based SLH-DSA and ML-DSA-44 authorize the same workload', {timeout: 1
     const mixed = await execute(1, batch);
     assert.equal(await service.value(), 23n);
     assert.equal(await service.nonce(), 2n);
-    t.diagnostic(algorithm + ' category 1: ADD ' + add.join(' gas / ') +
+    const profileLabel = profile === hashBased ? algorithm : algorithm + ' expanded control';
+    t.diagnostic(profileLabel + ' category 1: ADD ' + add.join(' gas / ') +
       ' calldata bytes, batch ' + mixed.join(' gas / ') + ' calldata bytes');
   }
 });
@@ -793,11 +829,11 @@ test('canonical packed actions retain the existing counter range and authorizati
       .deploy(...args, gas)).waitForDeployment();
   };
   const signer = generateKeyPairSync('ml-dsa-44');
-  const keyData = keyBlobFor(signer.publicKey);
+  const prepared = prepareParallel44(signer.publicKey);
+  const keyData = hexlify(prepared.key);
   const keyBlob = await deployRuntime(owner, keyData);
-  const shake = await deployRuntime(owner, read('vendor/fireblocks/helpers/f1600_170.hex'));
-  const underlying = await deploy(artifactPath + 'MLDSA44Verifier.sol', 'MLDSA44Verifier', shake);
-  const profile = await deploy('contracts/framework/MLDSAProfiles.sol', 'MLDSA44ExpandedProfile', underlying.target);
+  const kernel = await deployRuntime(owner, hexlify(kernel44()));
+  const profile = await deploy(fast44File, 'MLDSA44ParallelProfile', kernel);
   const args = [profile.target, await profile.profileId(), keccak256(await provider.getCode(profile.target)),
     keyBlob, keccak256(keyData)];
   const salt = hexlify(randomBytes(32));
@@ -824,8 +860,10 @@ test('canonical packed actions retain the existing counter range and authorizati
   assert.equal(await beforeDecoder.preview(packedBytes), await afterDecoder.preview(packedBytes));
   t.diagnostic('Packed decoder preview transaction estimate (old/new, same bytes): ' +
     [await estimate(beforeDecoder,packedBytes),await estimate(afterDecoder,packedBytes)].join('/'));
-  const signFor = async (service, nonce, action) =>
-    sign(null, getBytes(await service.signingMessage(nonce,expiry,action)), signer.privateKey);
+  const signFor = async (service, nonce, action) => {
+    const message = getBytes(await service.signingMessage(nonce,expiry,action));
+    return prepared.envelope(message, sign(null, message, signer.privateKey));
+  };
   for (const rejected of ['0x','0x0100ff','0x01020007','0x0102ff','0x030107','0x01010700']) {
     await assert.rejects(packed.execute.staticCall(0,expiry,rejected,await signFor(packed,0,rejected),gas),
       e => e.revert?.name === 'InvalidInstruction');
@@ -843,7 +881,11 @@ test('canonical packed actions retain the existing counter range and authorizati
   const compact = await send(packed,0,packedBytes);
   assert.equal(await normal.value(),16n);
   assert.equal(await packed.value(),16n);
-  assert.equal(full[0]-compact[0],480);
+  // 480 bytes of padded action data plus 192 bytes of padded checkpoint
+  // data saved when the shorter message fits in three SHAKE rate blocks.
+  assert.equal(full[0], 4 + 6*32 + 512 + 3296);
+  assert.equal(compact[0], 4 + 6*32 + 32 + 3104);
+  assert.equal(full[0]-compact[0], 480 + 192);
   const big = (1n << 256n) - 17n;
   await send(packed,1,'0x' + pack(1,big));
   assert.equal(await packed.value(),(1n << 256n) - 1n);

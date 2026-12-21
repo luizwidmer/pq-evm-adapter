@@ -3,6 +3,7 @@
 ```powershell
 npm ci --ignore-scripts
 npm run demo:escrow
+npm run demo:escrow -- ml-dsa-44
 npm run demo:escrow -- slh-dsa-sha2-128s
 ```
 
@@ -35,6 +36,8 @@ transfer reverts so the contract can be retried where appropriate.
 | Claim authorization | Deposit | Claim | Timeout refund |
 |---|---:|---:|---:|
 | Raw ML-DSA-87 | 45,268 | 12,593,596 | 34,825 |
+| [Packed ML-DSA-44](mldsa44-osaka.md) | 45,268 | 1,451,872 | 34,825 |
+| [Parallel ML-DSA-44](mldsa44-parallel.md) | 45,268 | 916,341 | 34,825 |
 | SLH-DSA-SHA2-128s | 45,268 | 1,009,297 | 34,825 |
 
 Sample receipts include transaction and verifier costs but not deployment.

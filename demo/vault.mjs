@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { generateKeyPairSync, sign } from 'node:crypto';
+import { generateKeyPairSync } from 'node:crypto';
 import { ZeroAddress, formatEther, getBytes, parseEther } from 'ethers';
 
-export async function demoVault({ provider, deployVault, authority, mode, gas }) {
+export async function demoVault({ provider, deployVault, authorize, mode, gas }) {
   const x = await provider.getSigner(2);
   const z = await provider.getSigner(3);
   const w = await provider.getSigner(4);
@@ -14,8 +14,8 @@ export async function demoVault({ provider, deployVault, authority, mode, gas })
   const value = parseEther('1.25');
   const vault = (await deployVault(from)).connect(relayer);
   const deadline = BigInt((await provider.getBlock('latest')).timestamp) + 600n;
-  const signFor = async (nonce, action, key = authority, expiry = deadline) =>
-    sign(null, getBytes(await vault.signingMessage(nonce, expiry, action)), key);
+  const signFor = async (nonce, action, key = undefined, expiry = deadline) =>
+    authorize(getBytes(await vault.signingMessage(nonce, expiry, action)), key);
   const reject = (promise, name) => assert.rejects(promise, e => e.revert?.name === name);
   const balance = async address => BigInt(await provider.send('eth_getBalance', [address, 'latest']));
   const first = parseEther('0.2');
@@ -46,7 +46,7 @@ export async function demoVault({ provider, deployVault, authority, mode, gas })
   }
   const expired = BigInt((await provider.getBlock('latest')).timestamp) - 1n;
   await reject(vault.execute.staticCall(0n, expired, firstAction,
-    await signFor(0n, firstAction, authority, expired), gas), 'Expired');
+    await signFor(0n, firstAction, undefined, expired), gas), 'Expired');
   assert.equal(await vault.remaining(), value);
   assert.equal(await vault.nonce(), 0n);
 
