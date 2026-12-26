@@ -70,7 +70,10 @@ on PATH or set `ANVIL_BIN` to its executable. Set `PYTHON_BIN` to override
 `python` on Windows or `python3` on macOS and Linux.
 
 The suite boots disposable Anvil 1.7.1 Osaka nodes on loopback (chain ID 31337)
-and uses temporary keys and test ETH. The directory, escrow and vault default
+and uses temporary keys and test ETH. The demos and tests keep up to 64
+recent states in memory with disk history disabled. Each run waits for its own
+node to exit. A supervisor stops that node if the runner exits unexpectedly.
+The directory, escrow and vault default
 to raw ML-DSA-87. Append `-- ml-dsa-44` or `-- slh-dsa-sha2-128s` to choose
 another profile for those demos. The three-account demo uses ML-DSA-44.
 The native Binius64 and Geth/REVM research runners have separate setup below.

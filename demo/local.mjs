@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { createPublicKey, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { anvilBin } from '../scripts/anvil-bin.mjs';
+import { startAnvil } from '../scripts/anvil-bin.mjs';
 import { runtimeInitcode } from '../scripts/mldsa44.mjs';
 import { fast44File, fast44Id, kernel44, prepareParallel44 } from '../scripts/parallel44.mjs';
 import { specializeMLDSA } from '../research/mldsa-hotspots.mjs';
@@ -104,10 +103,10 @@ async function activeRecord(provider, directory) {
 
 const contracts = compile();
 const port = await unusedPort();
-const node = spawn(anvilBin(), [
+const { child: node, stop } = startAnvil([
   '--host', '127.0.0.1', '--port', String(port), '--chain-id', String(chainId),
   '--hardfork', 'osaka', '--silent'
-], { windowsHide: true, stdio: ['ignore', 'ignore', 'inherit'] });
+]);
 const provider = new JsonRpcProvider('http://127.0.0.1:' + port, Number(chainId), { staticNetwork: true });
 
 async function runDemo() {
@@ -223,5 +222,5 @@ try {
   await runDemo();
 } finally {
   provider.destroy();
-  if (node.exitCode === null) node.kill();
+  await stop();
 }

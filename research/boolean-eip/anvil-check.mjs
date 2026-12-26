@@ -1,17 +1,16 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { anvilBin } from '../../scripts/anvil-bin.mjs';
+import { startAnvil } from '../../scripts/anvil-bin.mjs';
 
 const cases = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 const sock = createServer();
 await new Promise((resolve,reject) => sock.once('error',reject).listen(0,'127.0.0.1',resolve));
 const port = sock.address().port;
 await new Promise((resolve,reject) => sock.close(err => err ? reject(err) : resolve()));
-const child = spawn(anvilBin(), ['--host','127.0.0.1','--port',String(port),'--hardfork','osaka',
-  '--chain-id','31337','--silent'], {windowsHide:true, stdio:['ignore','ignore','pipe']});
+const { child, stop } = startAnvil(['--host','127.0.0.1','--port',String(port),'--hardfork','osaka',
+  '--chain-id','31337','--silent'], { stderr: 'pipe' });
 let failed;
 let stderr = '';
 child.on('error', error => { failed = error; });
@@ -60,5 +59,5 @@ try {
     }
   }
 } finally {
-  if(child.exitCode===null) child.kill();
+  await stop();
 }

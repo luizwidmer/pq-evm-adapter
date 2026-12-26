@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, createPublicKey, decapsulate, encapsulate, generateKeyPairSync, randomBytes, sign, verify } from 'node:crypto';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { createServer } from 'node:net';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -9,7 +9,7 @@ import { gunzipSync } from 'node:zlib';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { AbiCoder, Contract, ContractFactory, Interface, JsonRpcProvider, getBytes, hexlify, keccak256, recoverAddress, Wallet } from 'ethers';
 import solc from 'solc';
-import { anvilBin } from '../scripts/anvil-bin.mjs';
+import { startAnvil } from '../scripts/anvil-bin.mjs';
 import { expandedKey44, packed44File } from '../scripts/mldsa44.mjs';
 import { exercisePacked44, mlKey } from './packed44.mjs';
 import { accountFile, demoAccounts } from '../demo/accounts.mjs';
@@ -120,10 +120,10 @@ async function freePort() {
 
 async function localEvm(t, wantsSteps = false) {
   const port = await freePort();
-  const proc = spawn(anvilBin(), [
+  const { child: proc, stop } = startAnvil([
     '--host', '127.0.0.1', '--port', String(port), '--chain-id', String(localChain),
     '--hardfork', 'osaka', '--silent', ...(frozenSwar ? ['--timestamp', String(frozenTime)] : []), ...((wantsSteps && process.env.PQ_OPCODE_CENSUS === '1') ? ['--steps-tracing'] : [])
-  ], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
+  ], { stderr: 'pipe' });
   let failure;
   let stderr = '';
   proc.on('error', e => { failure = e; });
@@ -132,7 +132,7 @@ async function localEvm(t, wantsSteps = false) {
   const provider = new JsonRpcProvider('http://127.0.0.1:' + port, localChain, {
     staticNetwork: true, pollingInterval: 100, cacheTimeout: -1
   });
-  t.after(() => { provider.destroy(); if (proc.exitCode === null) proc.kill(); });
+  t.after(async () => { provider.destroy(); await stop(); });
   let chain;
   let connectionError;
   for (let i=0; i<80; i++) {
