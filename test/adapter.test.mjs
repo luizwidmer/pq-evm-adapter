@@ -2,11 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, createPublicKey, decapsulate, encapsulate, generateKeyPairSync, randomBytes, sign, verify } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { createServer } from 'node:net';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { AbiCoder, Contract, ContractFactory, Interface, JsonRpcProvider, getBytes, hexlify, keccak256, recoverAddress, Wallet } from 'ethers';
 import solc from 'solc';
 import { startAnvil } from '../scripts/anvil-bin.mjs';
@@ -110,37 +108,20 @@ async function deployRuntime(signer, runtime) {
   return receipt.contractAddress;
 }
 
-async function freePort() {
-  const server = createServer();
-  await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
-  const {port} = server.address();
-  await new Promise((resolve, reject) => server.close(e => e ? reject(e) : resolve()));
-  return port;
-}
-
 async function localEvm(t, wantsSteps = false) {
-  const port = await freePort();
-  const { child: proc, stop } = startAnvil([
-    '--host', '127.0.0.1', '--port', String(port), '--chain-id', String(localChain),
-    '--hardfork', 'osaka', '--silent', ...(frozenSwar ? ['--timestamp', String(frozenTime)] : []), ...((wantsSteps && process.env.PQ_OPCODE_CENSUS === '1') ? ['--steps-tracing'] : [])
-  ], { stderr: 'pipe' });
-  let failure;
-  let stderr = '';
-  proc.on('error', e => { failure = e; });
-  proc.stderr.on('data', buf => { stderr += buf; });
+  const { url, stop } = await startAnvil({
+    chainId: localChain,
+    timestamp: frozenSwar ? frozenTime : undefined,
+    stepsTracing: wantsSteps && process.env.PQ_OPCODE_CENSUS === '1',
+  });
+  let provider;
+  t.after(async () => {
+    try { provider?.destroy(); } finally { await stop(); }
+  });
   // Local automining and snapshots do not need public-RPC polling or cached block heights.
-  const provider = new JsonRpcProvider('http://127.0.0.1:' + port, localChain, {
+  provider = new JsonRpcProvider(url, localChain, {
     staticNetwork: true, pollingInterval: 100, cacheTimeout: -1
   });
-  t.after(async () => { provider.destroy(); await stop(); });
-  let chain;
-  let connectionError;
-  for (let i=0; i<80; i++) {
-    if (failure) throw failure;
-    if (proc.exitCode !== null) throw Error('Anvil exited: ' + stderr);
-    try { chain = await provider.send('eth_chainId', []); break; } catch (error) { connectionError=error; await sleep(125); }
-  }
-  assert.equal(Number(chain), localChain, stderr || connectionError?.message);
   return provider;
 }
 
@@ -240,12 +221,18 @@ test('Account44 payment authorization, encoding and failed-payment rollback', { 
 test('Account44 reconciles the A/B/C transfers and full withdrawals on Osaka', { timeout: 180000 }, async t => {
   const contracts = compile();
   const provider = await localEvm(t);
-  const {balances, gas} = await demoAccounts({
+  const {balances, gas, signedBytes, minHeadroomBytes, feesWei, totalFeeWei, depositFeeWei} = await demoAccounts({
     provider, contracts, owner: await provider.getSigner(0), relayer: await provider.getSigner(1),
     createKeys: () => mlKey('ml-dsa-44')
   });
   assert.deepEqual(balances.at(-1).paidOutETH, ['6.0', '2.0', '2.0']);
   assert.equal(Object.keys(gas).length, 16);
+  assert.deepEqual(Object.keys(signedBytes), Object.keys(gas));
+  assert.equal(minHeadroomBytes, 128 * 1024 - Math.max(...Object.values(signedBytes)));
+  assert.ok(minHeadroomBytes >= 1024);
+  assert.equal(feesWei.A, depositFeeWei);
+  assert.ok(Object.values(feesWei).every(x => BigInt(x) > 0n));
+  assert.equal(BigInt(totalFeeWei), BigInt(feesWei.deployer) + BigInt(feesWei.relay) + BigInt(feesWei.A));
   assert.ok(gas.ParallelKernel + gas.MLDSA44ParallelProfile < 4_400_000);
   assert.ok(Object.values(gas).reduce((a, b) => a + b, 0) < 22_500_000);
 });

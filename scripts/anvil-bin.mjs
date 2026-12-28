@@ -1,5 +1,6 @@
 import { fork, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
 export function anvilBin() {
@@ -19,31 +20,80 @@ export function anvilBin() {
   return 'anvil'; // For other hosts or installs using --omit=optional.
 }
 
-// The supervisor owns only the child it spawned. Closing the IPC pipe also
-// works when the test runner is abruptly terminated without running finally.
-export function startAnvil(args, { stderr = 'inherit' } = {}) {
+// Anvil binds the port itself. The supervisor forwards just the bound port,
+// never the startup banner (which includes disposable account keys).
+export async function startAnvil({
+  chainId = 31337, accounts, gasLimit, enforceTransactionCap = false,
+  timestamp, stepsTracing = false, timeoutMs = 10_000,
+} = {}) {
+  const deadline = AbortSignal.timeout(timeoutMs);
+  const args = [
+    '--host', '127.0.0.1', '--port', '0', '--hardfork', 'osaka', '--chain-id', String(chainId),
+    '--prune-history', '64', '--color', 'never',
+  ];
+  if (accounts !== undefined) args.push('--accounts', String(accounts));
+  if (gasLimit !== undefined) args.push('--gas-limit', String(gasLimit));
+  if (timestamp !== undefined) args.push('--timestamp', String(timestamp));
+  if (enforceTransactionCap) args.push('--enable-tx-gas-limit');
+  if (stepsTracing) args.push('--steps-tracing');
+
   const child = fork(fileURLToPath(import.meta.url), args, {
-    execArgv: [], windowsHide: true, stdio: ['ignore', 'ignore', stderr, 'ipc'],
+    execArgv: [], windowsHide: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
   });
-  // On Windows disconnecting our end of the pipe can suppress 'close'.
-  // The supervisor exits only after the Anvil process has closed.
+  const ready = Promise.withResolvers();
+  // Wait for exit because closing our IPC endpoint can suppress 'close' on Windows.
   const stopped = new Promise(resolve => {
-    child.once('exit', resolve);
-    child.once('error', () => { if (!child.pid) resolve(); });
+    child.once('exit', code => {
+      ready.reject(Error('Anvil exited before startup (code ' + code + ')'));
+      resolve();
+    });
+    child.on('error', error => {
+      ready.reject(error);
+      if (!child.pid) resolve();
+    });
   });
-  return {
-    child,
-    stop() {
-      if (child.connected) child.disconnect();
-      return stopped;
-    },
-  };
+  function stop() {
+    if (child.connected) child.disconnect();
+    return stopped;
+  }
+  child.once('message', ({ port, error }) => {
+    if (Number.isInteger(port) && port > 0 && port <= 65535) ready.resolve(port);
+    else ready.reject(Error('Could not start Anvil (' + (error ?? 'invalid port') + ')'));
+  });
+  const timeout = () => ready.reject(Error('Anvil startup timed out'));
+  deadline.addEventListener('abort', timeout, { once: true });
+  try {
+    const port = await ready.promise;
+    const url = 'http://127.0.0.1:' + port;
+    // The ready banner requires logging during startup. Disable it before
+    // giving the caller an RPC URL, and confirm both the chain and fork.
+    const response = await fetch(url, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify([
+        { jsonrpc: '2.0', method: 'anvil_setLoggingEnabled', params: [false], id: 1 },
+        { jsonrpc: '2.0', method: 'eth_chainId', params: [], id: 2 },
+        { jsonrpc: '2.0', method: 'anvil_nodeInfo', params: [], id: 3 },
+      ]),
+      signal: deadline, redirect: 'error',
+    });
+    const replies = await response.json();
+    const result = id => Array.isArray(replies) ? replies.find(r => r.id === id)?.result : undefined;
+    if (!response.ok || !child.connected || result(1) !== null ||
+        result(2) !== '0x' + BigInt(chainId).toString(16) || result(3)?.hardFork !== 'Osaka') {
+      throw Error('Anvil did not start the expected Osaka chain');
+    }
+    return { url, stop, [Symbol.asyncDispose]: stop };
+  } catch (error) {
+    await stop();
+    throw error;
+  } finally {
+    deadline.removeEventListener('abort', timeout);
+  }
 }
 
 if (import.meta.main && process.connected) {
-  // Bound historical state in memory and disable Anvil's on-disk snapshots.
-  const node = spawn(anvilBin(), ['--prune-history', '64', ...process.argv.slice(2)], {
-    windowsHide: true, stdio: ['ignore', 'ignore', 'inherit'],
+  const node = spawn(anvilBin(), process.argv.slice(2), {
+    windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'],
   });
   let timer;
   function stop() {
@@ -52,12 +102,26 @@ if (import.meta.main && process.connected) {
     timer = setTimeout(() => node.kill('SIGKILL'), 3000);
     timer.unref();
   }
+  function notify(message) {
+    if (!process.connected) return stop();
+    process.send(message, error => { if (error) stop(); });
+  }
+  // Process the banner only until we see the listener. Drain subsequent
+  // output without buffering RPC logs or forwarding them to the owner.
+  const lines = createInterface({ input: node.stdout, crlfDelay: Infinity });
+  lines.on('line', line => {
+    const match = /^Listening on 127\.0\.0\.1:(\d{1,5})$/.exec(line);
+    if (!match) return;
+    lines.close();
+    node.stdout.resume();
+    notify({ port: Number(match[1]) });
+  });
   process.once('disconnect', stop);
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
   node.once('error', error => {
-    console.error(error.message);
     process.exitCode = 1;
+    notify({ error: error.code });
   });
   node.once('close', code => {
     clearTimeout(timer);

@@ -128,6 +128,19 @@ python3 -B scripts/geth-44.py --geth "$GETH" \
   "$run/transactions.json" > "$run/geth.json"
 ```
 
+To compare saved counter receipts offline, run
+
+```sh
+python3 -B scripts/geth-44.py --costs docs/mldsa44-parallel-optimized.json
+python3 -B test/test_costs44.py
+```
+
+`actionCosts` excludes deployment. Each row reports the full mined gas,
+signed size and pool headroom for one transaction. A batch of eight shares
+that receipt, so `gasPerAction` is its full gas divided by eight. New Geth
+runs include the fee in wei at the block's effective gas price. Historical
+receipts without a recorded gas price omit the fee.
+
 The tests compile with solc 0.8.30, via IR, 10,000 optimizer runs and Osaka.
 [Kernel tests](../test/kernel44.mjs) compare the packed lanes against Keccak
 and scalar transform references. [Integration tests](../test/packed44.mjs)

@@ -8,6 +8,7 @@ import {
   ContractFactory,
   Transaction,
   concat,
+  dataLength,
   getBytes,
   hexlify,
   id,
@@ -93,6 +94,7 @@ export async function exercisePacked44(t, provider, contracts, { parallel = fals
   const authorize = (msg, s) => (prepared ? prepared.envelope(msg, s) : s);
   /** @type {{name:string, gas:number, codeBytes?:number}[]} */
   const steps = new Array();
+  const actionCosts = {};
   const deploymentGas = new Map();
   const start = (await provider.getBlock('latest')).timestamp;
   const deadline = BigInt(start + 3600);
@@ -103,13 +105,15 @@ export async function exercisePacked44(t, provider, contracts, { parallel = fals
     assert.ok(verify(null, getBytes(msg), publicKey, s));
     return s;
   };
-  async function record(name, receipt, state) {
+  async function record(name, receipt, state, actions = 0) {
     assert.equal(receipt.status, 1);
     const raw = await provider.send('eth_getRawTransactionByHash', [receipt.hash]);
     const tx = Transaction.from(raw);
     assert.equal(tx.hash, receipt.hash);
     assert.equal(tx.chainId, 31337n);
     assert.equal(tx.from, state ? relay.address : owner.address);
+    const signedBytes = dataLength(raw);
+    assert.ok(signedBytes <= 127 * 1024);
     assert.equal(receipt.logs.length, state ? 1 : 0);
     const logs = receipt.logs.map(({ address, topics, data }) => ({
       address: address.toLowerCase(),
@@ -117,10 +121,17 @@ export async function exercisePacked44(t, provider, contracts, { parallel = fals
       data
     }));
     const address = (receipt.contractAddress ?? tx.to).toLowerCase();
-    const result = state ?? {
-      codeHash: await codeHash(address),
-      codeBytes: getBytes(await provider.getCode(address)).length
-    };
+    let result = state;
+    if (state) {
+      assert.ok(actions === 1 || actions === 8);
+      actionCosts[name] = {
+        actions, gasPerAction: Number(receipt.gasUsed) / actions, signedBytes,
+        headroomBytes: 128 * 1024 - signedBytes, feeWei: receipt.fee.toString()
+      };
+    } else {
+      const code = await provider.getCode(address);
+      result = { codeHash: keccak256(code), codeBytes: dataLength(code) };
+    }
     steps.push({ name, raw, hash: tx.hash, gas: Number(receipt.gasUsed), address, logs, ...result });
   }
   async function dataContract(name, bytes) {
@@ -224,7 +235,10 @@ export async function exercisePacked44(t, provider, contracts, { parallel = fals
       );
       assert.equal(await service.value(), BigInt(value));
       assert.equal(await service.nonce(), BigInt(nonce + 1));
-      await record(name + '-' + ['add', 'sub', 'batch8'][nonce], receipt, { nonce: nonce + 1, value });
+      await record(
+        name + '-' + ['add', 'sub', 'batch8'][nonce], receipt, { nonce: nonce + 1, value },
+        single ? 1 : Number(event.args[1])
+      );
       await assert.rejects(service.execute.staticCall(...args, sig, actionGas), reverts('InvalidNonce'));
     }
   }
@@ -235,6 +249,7 @@ export async function exercisePacked44(t, provider, contracts, { parallel = fals
       ' gas. Receipts ' +
       JSON.stringify(Object.fromEntries(steps.map((s) => [s.name, s.gas])))
   );
+  t.diagnostic(profileName + ' signed actions ' + JSON.stringify(actionCosts));
 
   // Anvil-only control. Use the same signer, helper, initcode builder, salt
   // and service. Charge the shared helper once to each complete setup.

@@ -8,6 +8,7 @@ import {
   ContractFactory,
   Transaction,
   Wallet,
+  dataLength,
   formatEther,
   getBytes,
   hexlify,
@@ -39,19 +40,33 @@ export async function demoAccounts({ provider, owner, relayer, contracts, create
   const signers = Object.create(null);
   const steps = new Array(),
     balances = new Array();
-  const balance = async (address) => BigInt(await provider.send('eth_getBalance', [address, 'latest']));
-  const initial = await Promise.all(names.map((k) => balance(wallets[k])));
+  const balance = async (address, block = 'latest') =>
+    BigInt(await provider.send('eth_getBalance', [address, block]));
+  const [initial, deployerStart, relayStart] = await Promise.all([
+    Promise.all(names.map((k) => balance(wallets[k]))),
+    balance(owner.address),
+    balance(relayer.address)
+  ]);
+  const fees = { deployer: 0n, A: 0n, relay: 0n };
+  const signedBytes = {};
+  let checkpoint;
   const deployment = { gasLimit: 5_000_000n };
   const limit = { gasLimit: 999_999n };
 
-  async function record(name, tx, payer) {
+  async function record(name, tx, payer, expectedCode) {
     const r = await tx.wait();
     assert.equal(r.status, 1);
     assert.equal(r.from, payer.address);
     const raw = await provider.send('eth_getRawTransactionByHash', [r.hash]);
     const signed = Transaction.from(raw);
     assert.equal(signed.hash, r.hash);
+    assert.equal(signed.from, payer.address);
     assert.equal(signed.chainId, 31337n);
+    const role = r.contractAddress ? 'deployer' : name === 'deposit-A' ? 'A' : 'relay';
+    fees[role] += r.fee;
+    signedBytes[name] = dataLength(raw);
+    assert.ok(signedBytes[name] <= 127 * 1024);
+    checkpoint = r.blockNumber;
     const address = (r.contractAddress ?? r.to).toLowerCase();
     const logs = r.logs.map(({ address, topics, data }) => ({
       address: address.toLowerCase(),
@@ -61,6 +76,7 @@ export async function demoAccounts({ provider, owner, relayer, contracts, create
     const step = { name, raw, hash: r.hash, gas: Number(r.gasUsed), address, logs };
     if (r.contractAddress) {
       const code = await provider.getCode(r.contractAddress);
+      if (expectedCode) assert.equal(code, hexlify(expectedCode));
       Object.assign(step, { codeHash: keccak256(code), codeBytes: getBytes(code).length });
       assert.equal(logs.length, 0);
     }
@@ -69,8 +85,7 @@ export async function demoAccounts({ provider, owner, relayer, contracts, create
   }
   async function deployBytes(name, bytes) {
     const tx = await owner.sendTransaction({ data: runtimeInitcode(bytes), ...deployment });
-    const r = await record(name, tx, owner);
-    assert.equal(await provider.getCode(r.contractAddress), hexlify(bytes));
+    const r = await record(name, tx, owner, bytes);
     return r.contractAddress;
   }
   async function deploy(file, type, name, args) {
@@ -109,14 +124,23 @@ export async function demoAccounts({ provider, owner, relayer, contracts, create
   );
   const nonces = { A: 0n, B: 0n, C: 0n };
   const paid = [0n, 0n, 0n];
-  let depositFee = 0n;
   async function check(step, expected) {
-    const held = await Promise.all(names.map((k) => balance(addresses[k])));
+    // Queue all independent reads together, pinned to the same mined block.
+    const block = '0x' + checkpoint.toString(16);
+    const [held, observed, payouts, deployerNow, relayNow] = await Promise.all([
+      Promise.all(names.map((k) => balance(addresses[k], block))),
+      Promise.all(names.map((k) => accounts[k].nonce({ blockTag: block }))),
+      Promise.all(names.map((k) => balance(wallets[k], block))),
+      balance(owner.address, block),
+      balance(relayer.address, block)
+    ]);
+    assert.equal(deployerNow, deployerStart - fees.deployer);
+    assert.equal(relayNow, relayStart - fees.relay);
     assert.deepEqual(held, expected.map(eth));
     for (const [i, k] of names.entries()) {
-      assert.equal(await accounts[k].nonce(), nonces[k]);
-      const adjustment = k === 'A' && step !== 'created' ? eth(10) + depositFee : 0n;
-      assert.equal(await balance(wallets[k]), initial[i] - adjustment + paid[i]);
+      assert.equal(observed[i], nonces[k]);
+      const adjustment = k === 'A' && step !== 'created' ? eth(10) + fees.A : 0n;
+      assert.equal(payouts[i], initial[i] - adjustment + paid[i]);
     }
     assert.equal(
       [...held, ...paid].reduce((a, b) => a + b, 0n),
@@ -136,7 +160,6 @@ export async function demoAccounts({ provider, owner, relayer, contracts, create
     await funder.sendTransaction({ to: addresses.A, value: eth(10), gasLimit: 60_000n }),
     funder
   );
-  depositFee = deposit.fee;
   assert.equal(deposit.logs.length, 1);
   event(deposit.logs[0], addresses.A, 'Received', [wallets.A, eth(10)]);
   await check('deposit-A', [10, 0, 0]);
@@ -201,6 +224,10 @@ export async function demoAccounts({ provider, owner, relayer, contracts, create
     addresses,
     balances,
     gas: Object.fromEntries(steps.map((s) => [s.name, s.gas])),
-    depositFeeWei: depositFee.toString()
+    signedBytes,
+    minHeadroomBytes: 128 * 1024 - Math.max(...Object.values(signedBytes)),
+    feesWei: Object.fromEntries(Object.entries(fees).map(([payer, fee]) => [payer, fee.toString()])),
+    totalFeeWei: (fees.deployer + fees.A + fees.relay).toString(),
+    depositFeeWei: fees.A.toString()
   };
 }

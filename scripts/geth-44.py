@@ -20,6 +20,11 @@ from urllib.request import Request, urlopen
 # Local chain and payload helpers adapted from pq-private-ledger (MIT).
 GETH_PARAMS_SHA256 = "94657cdf80d2f0b136ff6d89003326f496d3b1ba1abcb1a855b7b98c941e9e28"
 CAP = 16_777_216
+POOL_LIMIT = 128 * 1024
+ACTION_STATES = {"add": (1, 7), "sub": (2, 4), "batch8": (3, 20)}
+ACTION_COUNTS = {f"{prefix}-{op}": 8 if op == "batch8" else 1
+                 for prefix in ("abi", "packed", "standalone") for op in ACTION_STATES
+                 if (prefix, op) != ("standalone", "batch8")}
 
 
 def add_system_contracts(alloc, params):
@@ -216,6 +221,38 @@ def check_accounts(call, deployed, wallets, tx, result, deposit_fee):
     result.update(heldETH=held, withdrawnETH=payouts, nonces=dict(zip("ABC", nonces)), eventMatched=True)
 
 
+def counter_deployments(parallel):
+    pair = ["ParallelKernel", "MLDSA44ParallelProfile"] if parallel else ["KeccakHelper", "MLDSA44PackedProfile"]
+    return pair + ["PackedKey", "CounterService", "PackedCounterService", "PQAdapter"]
+
+
+def action_costs(receipts):
+    """One price per mined counter operation, with deployment excluded."""
+    assert len(receipts) == 6 + len(ACTION_COUNTS)
+    assert len({r["transactionHash"] for r in receipts}) == len(receipts)
+    deployments = counter_deployments(receipts[0]["name"] == "ParallelKernel")
+    assert [r["name"] for r in receipts] == deployments + list(ACTION_COUNTS)
+    costs = {}
+    for r in receipts:
+        assert r["admitted"] is True and r["status"] == 1
+        assert 0 < r["gasUsed"] <= CAP and 0 < r["signedBytes"] <= POOL_LIMIT - 1024
+        if "headroomBytes" in r:
+            assert r["headroomBytes"] == POOL_LIMIT - r["signedBytes"]
+        if "effectiveGasPriceWei" in r or "feeWei" in r:
+            assert "effectiveGasPriceWei" in r and "feeWei" in r
+            assert int(r["feeWei"]) == r["gasUsed"] * int(r["effectiveGasPriceWei"]) >= 0
+    for r in receipts[6:]:
+        name = r["name"]
+        assert r["eventMatched"] is True
+        assert (r["nonce"], r["value"]) == ACTION_STATES[name.split("-")[1]]
+        count = ACTION_COUNTS[name]
+        costs[name] = dict(actions=count, gasUsed=r["gasUsed"], gasPerAction=r["gasUsed"] / count,
+                           signedBytes=r["signedBytes"], headroomBytes=POOL_LIMIT - r["signedBytes"])
+        if "feeWei" in r:
+            costs[name]["feeWei"] = r["feeWei"]
+    return costs
+
+
 def run(binary, params, fixture):
     # Test accounts start funded. Every application and data contract must be
     # created by its own admitted, signed transaction, with no injected state.
@@ -228,21 +265,20 @@ def run(binary, params, fixture):
     snapshot = {"env": env, "alloc": {address: {"balance": hex(10**20)} for address in (owner, relay)}}
     parallel = fixture["steps"][0]["name"] == "ParallelKernel"
     profile = "ML-DSA-44/Fireblocks/" + ("parallel/v1" if parallel else "rows-23/v1")
-    pair = ["ParallelKernel", "MLDSA44ParallelProfile"] if parallel else ["KeccakHelper", "MLDSA44PackedProfile"]
-    deployments = pair + ["PackedKey", "CounterService", "PackedCounterService", "PQAdapter"]
+    deployments = counter_deployments(parallel)
     actions = {"abi": "CounterService", "packed": "PackedCounterService", "standalone": "PQAdapter"}
-    names = deployments + [prefix+"-"+op for prefix in actions
-                           for op in (["add", "sub"] if prefix == "standalone" else ["add", "sub", "batch8"])]
+    names = deployments + list(ACTION_COUNTS)
+    fees = {"deployer": 0, "relay": 0}
     accounts = fixture.get("scenario") == "accounts44"
     if accounts:
         assert parallel
         wallets = {k: fixture["wallets"][k].lower() for k in "ABC"}
         assert len({owner, relay, *wallets.values()}) == 5
         snapshot["alloc"][wallets["A"]] = {"balance": hex(10**20)}
-        deployments = pair + [kind+who for who in "ABC" for kind in ("Key", "Account")]
+        deployments = deployments[:2] + [kind+who for who in "ABC" for kind in ("Key", "Account")]
         names = deployments + list(ACCOUNT_STEPS)
         deposit_fee = 0
-        fees = {"deployer": 0, "A": 0, "relay": 0}
+        fees["A"] = 0
     assert [s["name"] for s in fixture["steps"]] == names
     deployed, receipts = {}, []
     with osaka_node(binary, params, snapshot) as (port, engine, key, version):
@@ -255,11 +291,12 @@ def run(binary, params, fixture):
             if creation:
                 assert call("eth_getCode", address, "latest") == "0x"
             signed_bytes = len(bytes.fromhex(raw[2:]))
-            assert signed_bytes <= 128 * 1024
+            assert signed_bytes <= POOL_LIMIT - 1024
             txid = call("eth_sendRawTransaction", raw)
             assert txid == step["hash"]
             pool = call("txpool_status")
             assert int(pool["pending"], 16) == 1 and int(pool["queued"], 16) == 0
+            assert call("eth_getRawTransactionByHash", txid) == raw
             receipt = mine(port, engine, key, env, txid, raw)
             assert receipt["transactionHash"] == txid and int(receipt["status"], 16) == 1
             assert int(receipt["blockNumber"], 16) == height
@@ -273,14 +310,14 @@ def run(binary, params, fixture):
             assert logs == step["logs"]
             result = {"name": name, "address": address, "transactionHash": txid,
                       "block": height, "blockHash": tx["blockHash"], "admitted": True, "status": 1,
-                      "signedBytes": signed_bytes, "gasUsed": gas}
-            if accounts:
-                role = "deployer" if creation else "A" if name == "deposit-A" else "relay"
-                price = int(receipt["effectiveGasPrice"], 16)
-                fees[role] += gas * price
-                if role != "A":
-                    assert int(call("eth_getBalance", tx["from"], "latest"), 16) == 10**20 - fees[role]
-                result.update(payer=role, effectiveGasPriceWei=str(price), feeWei=str(gas * price))
+                      "signedBytes": signed_bytes, "headroomBytes": POOL_LIMIT - signed_bytes,
+                      "calldataBytes": len(bytes.fromhex(tx["input"][2:])), "gasUsed": gas}
+            role = "deployer" if creation else "A" if name == "deposit-A" else "relay"
+            price = int(receipt["effectiveGasPrice"], 16)
+            fees[role] += gas * price
+            if role != "A":
+                assert int(call("eth_getBalance", tx["from"], "latest"), 16) == 10**20 - fees[role]
+            result.update(payer=role, effectiveGasPriceWei=str(price), feeWei=str(gas * price))
             if creation:
                 assert tx["to"] is None and receipt["contractAddress"] == address and not logs
                 code = call("eth_getCode", address, "latest")
@@ -304,8 +341,7 @@ def run(binary, params, fixture):
                 # nonce and value are the two storage words in all three services.
                 state = tuple(int(call("eth_getStorageAt", address, hex(slot), "latest"), 16)
                               for slot in (0, 1))
-                assert state == (step["nonce"], step["value"]) == {
-                    "add": (1, 7), "sub": (2, 4), "batch8": (3, 20)}[op]
+                assert state == (step["nonce"], step["value"]) == ACTION_STATES[op]
                 result.update(nonce=state[0], value=state[1], eventMatched=True)
             receipts.append(result)
         if accounts:
@@ -334,6 +370,8 @@ def run(binary, params, fixture):
         assert sum(r["gasUsed"] for r in receipts[:6]) < 9_500_000
     return {"client": version, "fork": "Osaka", "chainId": 31337,
             "profile": profile, "sharedGas": shared,
+            "feesWei": {k: str(v) for k, v in fees.items()}, "totalFeeWei": str(sum(fees.values())),
+            "actionCosts": action_costs(receipts),
             "setupGas": {r["name"]: shared + r["gasUsed"] for r in receipts[3:6]},
             "allDeploymentsGas": sum(r["gasUsed"] for r in receipts[:6]), "receipts": receipts}
 
@@ -342,8 +380,22 @@ if __name__ == "__main__":
     if not __debug__:
         raise RuntimeError("Run with Python assertions enabled")
     parser = ArgumentParser(description=__doc__)
-    parser.add_argument("--geth", required=True, type=Path)
-    parser.add_argument("--geth-params", required=True, type=Path)
+    parser.add_argument("--geth", type=Path)
+    parser.add_argument("--geth-params", type=Path)
+    parser.add_argument("--costs", action="store_true", help="Summarize saved counter receipts offline")
     parser.add_argument("fixture", type=Path)
     args = parser.parse_args()
-    print(json.dumps(run(args.geth.resolve(), args.geth_params, json.loads(args.fixture.read_bytes())), indent=2))
+    if args.costs:
+        if args.geth or args.geth_params:
+            parser.error("--costs takes only a saved counter report")
+        records = json.loads(args.fixture.read_bytes())
+        reports = records if isinstance(records, list) else [records]
+        assert reports
+        for report in reports:
+            assert report["fork"] == "Osaka" and report["chainId"] == 31337
+        output = [dict(profile=r["profile"], actionCosts=action_costs(r["receipts"])) for r in reports]
+    else:
+        if not args.geth or not args.geth_params:
+            parser.error("a new replay requires --geth and --geth-params")
+        output = run(args.geth.resolve(), args.geth_params, json.loads(args.fixture.read_bytes()))
+    print(json.dumps(output, indent=2))

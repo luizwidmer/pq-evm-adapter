@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
 import { createPublicKey, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { createServer } from 'node:net';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { startAnvil } from '../scripts/anvil-bin.mjs';
 import { runtimeInitcode } from '../scripts/mldsa44.mjs';
 import { fast44File, fast44Id, kernel44, prepareParallel44 } from '../scripts/parallel44.mjs';
@@ -65,32 +63,6 @@ function compile() {
   return result.contracts;
 }
 
-async function unusedPort() {
-  const server = createServer();
-  await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
-  const { port } = server.address();
-  await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
-  return port;
-}
-
-async function waitForChain(provider, node) {
-  let failure;
-  node.on('error', e => { failure = e; });
-  let lastError;
-  for (let i = 0; i < 80; i++) {
-    if (failure) throw failure;
-    if (node.exitCode !== null) throw new Error('Disposable Anvil exited during startup');
-    try {
-      const id = await provider.send('eth_chainId', []);
-      assert.equal(BigInt(id), chainId);
-      return;
-    } catch (error) {
-      lastError = error;
-      await sleep(125);
-    }
-  }
-  throw lastError;
-}
 
 async function activeRecord(provider, directory) {
   const block = await provider.send('eth_getBlockByNumber', ['latest', false]);
@@ -102,12 +74,8 @@ async function activeRecord(provider, directory) {
 }
 
 const contracts = compile();
-const port = await unusedPort();
-const { child: node, stop } = startAnvil([
-  '--host', '127.0.0.1', '--port', String(port), '--chain-id', String(chainId),
-  '--hardfork', 'osaka', '--silent'
-]);
-const provider = new JsonRpcProvider('http://127.0.0.1:' + port, Number(chainId), { staticNetwork: true });
+await using chain = await startAnvil({ chainId });
+const provider = new JsonRpcProvider(chain.url, Number(chainId), { staticNetwork: true });
 
 async function runDemo() {
   const owner = await provider.getSigner(0);
@@ -218,9 +186,7 @@ async function runDemo() {
 }
 
 try {
-  await waitForChain(provider, node);
   await runDemo();
 } finally {
   provider.destroy();
-  await stop();
 }

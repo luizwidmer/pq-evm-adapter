@@ -144,6 +144,12 @@ npm test
 npm run demo:accounts
 ```
 
+The local demo reports signed transaction sizes, minimum pool headroom
+and exact network fees in wei for the deployer, A and the relay. A's
+10 ETH deposit is separate from the fees. At each checkpoint the demo
+reads balances and nonces together at the same mined block and reconciles
+them with the receipt fees. Local gas prices are specific to this test chain.
+
 For the Geth replay, set `GETH` to the v1.17.10 binary and `GETH_SRC` to its
 matching source tree. Use a fresh output path for the local signed transactions.
 

@@ -4,7 +4,7 @@ Post-quantum signature verification in Solidity on the **stock Osaka EVM**.
 The same authorization kernel runs with pinned ML-DSA-44, -65, -87 or
 SLH-DSA profiles. No new opcodes, precompiles or verifier fallback.
 
-**All 21 default adapter tests passed.** The app demos, native proof
+**All 22 default adapter tests passed.** The app demos, native proof
 experiments and two-engine gas-repricing tests are reported separately below.
 Research only: no independent audit, mainnet deployment or production funds.
 
@@ -71,8 +71,11 @@ on PATH or set `ANVIL_BIN` to its executable. Set `PYTHON_BIN` to override
 
 The suite boots disposable Anvil 1.7.1 Osaka nodes on loopback (chain ID 31337)
 and uses temporary keys and test ETH. The demos and tests keep up to 64
-recent states in memory with disk history disabled. Each run waits for its own
-node to exit. A supervisor stops that node if the runner exits unexpectedly.
+recent states in memory with disk history disabled. Anvil binds a free port
+directly. The supervisor checks the chain ID and hard fork before returning
+the endpoint and keeps Anvil's account banner out of logs. Each run waits
+for its own node to exit, including on startup failure. A supervisor stops
+that node if the runner exits unexpectedly.
 The directory, escrow and vault default
 to raw ML-DSA-87. Append `-- ml-dsa-44` or `-- slh-dsa-sha2-128s` to choose
 another profile for those demos. The three-account demo uses ML-DSA-44.
@@ -80,10 +83,11 @@ The native Binius64 and Geth/REVM research runners have separate setup below.
 
 ## Adapter tests
 
-The Node runner counts **16 top-level cases plus 5 nested checks**. All passed.
+The Node runner counts **17 top-level cases plus 5 nested checks**.
 
 | Coverage | What passed |
 |---|---|
+| [Disposable Osaka node](test/anvil.test.mjs) (1) | Checked the replay timestamp, chain settings, empty account list and listener shutdown. |
 | [ML-DSA-44 accounts](docs/accounts44.md) (5, including nested checks) | Checked compact and original payments, domain and deadline binding, rollback, nonce use and all three withdrawals. |
 | [Parallel ML-DSA-44](docs/mldsa44-parallel.md) (1) | Checked the transforms, Keccak lanes, checkpoint encoding, signature results and full transaction gas for three clients. |
 | [Packed ML-DSA-44](test/packed44.mjs) (1) | Checked all 5,120 coefficients, signature results against the original verifier, deployment costs with the same key, helper and key bindings, single actions and batches. |
